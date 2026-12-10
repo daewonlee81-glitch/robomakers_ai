@@ -61,9 +61,10 @@ function render() {
 async function load() {
   const { data, error } = await sb.from('submissions').select('id, path, file_name, ext, size_bytes, memo, created_at')
     .order('created_at', { ascending: false });
-  if (error) { $('listErr').textContent = '목록을 불러오지 못했어요. 잠시 뒤에 다시 해 주세요'; return; }
+  if (error) { $('listErr').textContent = '목록을 불러오지 못했어요. 잠시 뒤에 다시 해 주세요'; return false; }
   rows = data ?? [];
   render();
+  return true;
 }
 
 function lock(on) {
@@ -84,6 +85,7 @@ async function upload(ev) {
   const ext = extOf(file.name);
   let path = '';
   let uploaded = false;
+  let inserted = false;
   try {
     path = `${me.id}/${uuid4()}.${ext}`;
     const up = await sb.storage.from('submissions').upload(path, file, { upsert: false, contentType: file.type || 'application/octet-stream' });
@@ -93,9 +95,7 @@ async function upload(ev) {
       student_id: me.id, path, file_name: file.name, ext, size_bytes: file.size, memo: $('memo').value.trim().slice(0, 100),
     });
     if (ins.error) throw ins.error;
-    $('file').value = '';
-    $('memo').value = '';
-    await load();
+    inserted = true;
   } catch (e) {
     let leftover = false;
     if (uploaded) {
@@ -107,9 +107,15 @@ async function upload(ev) {
     else if (e?.code === '23514') shown = BAD_NAME;
     else shown = '올리지 못했어요. 잠시 뒤에 다시 해 주세요';
     setErr(leftover ? `${shown} (정리하지 못한 파일이 있어요. 강사님께 말씀해 주세요)` : shown);
-  } finally {
-    lock(false);
   }
+  if (inserted) {
+    $('file').value = '';
+    $('memo').value = '';
+    let ok = false;
+    try { ok = await load(); } catch { ok = false; }
+    if (!ok) { $('listErr').textContent = ''; setErr('올렸어요. 목록을 새로 고치지 못했어요'); }
+  }
+  lock(false);
 }
 
 async function onList(ev) {

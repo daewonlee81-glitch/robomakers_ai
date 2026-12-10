@@ -127,6 +127,16 @@ const names = (c) => c.filter((x) => x[0] !== 'from' && x[0] !== 'select').map((
   ok(m === '올리지 못했어요. 잠시 뒤에 다시 해 주세요 (정리하지 못한 파일이 있어요. 강사님께 말씀해 주세요)', 'insert fails + remove error -> original + cleanup note: ' + m);
   ok(await pg.isEnabled('#uploadBtn'), 'button unlocked');
 }
+// ---- insert ok + list reload fails -> no remove, light message
+{
+  const { pg, calls } = await open({ rows: [], reloadError: true });
+  await pg.setInputFiles('#file', file('a.pdf'));
+  await pg.click('#uploadBtn');
+  await pg.waitForFunction(() => document.getElementById('err').textContent.includes('올렸어요'));
+  ok((await pg.textContent('#err')) === '올렸어요. 목록을 새로 고치지 못했어요', 'reload failure message');
+  ok(!(await calls()).some((x) => x[0] === 'remove'), 'no remove call after successful insert');
+  ok(await pg.isEnabled('#uploadBtn'), 'button unlocked');
+}
 // ---- no crypto.randomUUID -> fallback still uploads; no accept attribute
 {
   const { pg, errs, calls } = await open({ rows: [], noUUID: true });

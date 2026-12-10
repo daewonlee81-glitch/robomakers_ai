@@ -27,6 +27,7 @@ function table() {
           return { data: null, error: null };
         }
         log('select');
+        if (cfg.reloadError && T.inserts > 0) return { data: null, error: { message: 'down' } };
         return { data: T.rows.map((r) => ({ ...r })), error: null };
       })().then(res, rej);
     },

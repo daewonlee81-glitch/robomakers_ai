@@ -39,8 +39,9 @@ test('formatSize', () => {
   assert.equal(formatSize(20971520), '20.0MB');
 });
 test('formatDate KST', () => {
-  assert.equal(formatDate('2026-12-10T15:30:00Z'), '12월 11일');
-  assert.equal(formatDate('2026-12-10T14:30:00Z'), '12월 10일');
+  const now = Date.parse('2026-12-11T00:00:00Z');
+  assert.equal(formatDate('2026-12-10T15:30:00Z', now), '12월 11일');
+  assert.equal(formatDate('2026-12-10T14:30:00Z', now), '12월 10일');
 });
 test('formatDate adds year when KST year differs from now', () => {
   const now = Date.parse('2026-12-11T00:00:00Z');
