@@ -11,22 +11,48 @@ const DAY_MS = 24 * 3600 * 1000;
 
 const GRADE_WORDS = { 초등: 'elem', 중등: 'middle', 고등: 'high', elem: 'elem', middle: 'middle', high: 'high' };
 export const GRADE_LABEL = { elem: '초등', middle: '중등', high: '고등' };
-export const parseGrade = (s) => GRADE_WORDS[String(s ?? '').trim().toLowerCase()] ?? null;
+export const GRADE_BUTTONS = Object.freeze(['초4', '초5', '초6', '중1', '중2', '중3', '고1', '고2', '고3']);
+const LEVEL_KEY = { 초: 'elem', 중: 'middle', 고: 'high' };
+const LEVEL_MAX = { elem: 6, middle: 3, high: 3 };
+/** 초등/중2/고1/중2학년/4학년(→초등)/elem … → 'elem'|'middle'|'high'|null */
+export function parseGrade(s) {
+  const t = String(s ?? '').replace(/\s+/g, '').toLowerCase();
+  if (GRADE_WORDS[t]) return GRADE_WORDS[t];
+  let m = t.match(/^([초중고])등?(?:(\d)학?년?)?$/);
+  if (m) {
+    const level = LEVEL_KEY[m[1]];
+    if (m[2] === undefined) return level;
+    const n = Number(m[2]);
+    return n >= 1 && n <= LEVEL_MAX[level] ? level : null;
+  }
+  m = t.match(/^(\d)학년$/);
+  if (m) return Number(m[1]) >= 1 && Number(m[1]) <= 6 ? 'elem' : null;
+  return null;
+}
 
 const HEADER_RE = /^(코드|code|학생\s*코드)$/i;
 
-/** Pasted spreadsheet text → rows with per-row errors. Tab wins over comma per line. */
+/** Pasted spreadsheet text → rows with per-row errors. Per line: tab, else comma, else whitespace. */
 export function parseRows(text) {
   const rows = [];
   const seen = new Set();
   const lines = String(text ?? '').split(/\r?\n/).filter((l) => l.trim() !== '');
   lines.forEach((line, idx) => {
-    const cells = (line.includes('\t') ? line.split('\t') : line.split(',')).map((c) => c.trim());
+    const spaced = !line.includes('\t') && !line.includes(',');
+    let cells = (line.includes('\t') ? line.split('\t') : line.split(',')).map((c) => c.trim());
+    if (spaced) cells = line.trim().split(/\s+/);
     if (idx === 0 && HEADER_RE.test(cells[0])) return;
     const code = (cells[0] ?? '').toUpperCase();
     const nickname = cells[1] ?? '';
-    const class_name = cells[2] ?? '';
-    const grade = parseGrade(cells[3]);
+    let class_name = cells[2] ?? '';
+    let grade = parseGrade(cells[3]);
+    if (spaced && cells.length > 4) {
+      class_name = cells.slice(2, -1).join(' ');
+      grade = parseGrade(cells[cells.length - 1]);
+    } else if (spaced && cells.length === 3 && parseGrade(cells[2])) {
+      class_name = '';
+      grade = parseGrade(cells[2]);
+    }
     const errors = [];
     if (!CODE_RE.test(code)) errors.push('코드는 영문 대문자·숫자·-로 3~20자예요');
     else if (seen.has(code)) errors.push('같은 코드가 겹쳐요');
@@ -201,3 +227,29 @@ export function errorText(status, body) {
 export const PURGE_BATCH = 20;
 /** purge_storage handles 20 students per call: a full batch means there may be more. */
 export const purgeMore = (r) => !!r && Number(r.students) >= PURGE_BATCH;
+
+/** Highest-numbered code's prefix + (number+1), keeping its digit width; RM27-01 when none end in digits. */
+export function nextCode(codes) {
+  let best = null;
+  for (const c of codes ?? []) {
+    const m = String(c).match(/^(.*?)(\d+)$/);
+    if (m && (!best || Number(m[2]) > Number(best[2]))) best = m;
+  }
+  if (!best) return 'RM27-01';
+  return best[1] + String(Number(best[2]) + 1).padStart(best[2].length, '0');
+}
+
+/** One-student form → per-field error text ({} when fine). */
+export function validateStudent({ code, nickname, class_name, grade_group } = {}) {
+  const errs = {};
+  if (!CODE_RE.test(String(code ?? '').trim().toUpperCase())) errs.code = '코드는 영문 대문자·숫자·-로 3~20자예요';
+  const nick = String(nickname ?? '').trim();
+  if (!nick) errs.nickname = '별명을 적어 주세요';
+  else if ([...nick].length > 30) errs.nickname = '별명은 30자까지예요';
+  if ([...String(class_name ?? '').trim()].length > 50) errs.class_name = '반 이름은 50자까지예요';
+  if (!grade_group) errs.grade = '학년을 골라 주세요';
+  return errs;
+}
+
+/** KST calendar date YYYY-MM-DD. */
+export const kstDateString = (now = new Date()) => kstShift(now).toISOString().slice(0, 10);

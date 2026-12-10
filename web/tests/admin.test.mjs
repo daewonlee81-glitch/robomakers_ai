@@ -4,6 +4,7 @@ import {
   parseGrade, parseRows, MAX_ROWS, pinsToTsv, formatKRW, formatUSD, budgetState,
   kstDayStart, kstMonthStart, kstMonthOf, todayUsage, groupCosts, parseLimitsInput, limitsText,
   settingsPatch, inventionView, errorText, purgeMore, FLAG_SELECT, flagView,
+  GRADE_BUTTONS, nextCode, validateStudent, kstDateString,
 } from '../admin/model.js';
 
 test('parseGrade accepts Korean and English', () => {
@@ -158,4 +159,45 @@ test('flagView without a message (deleted / null message_id)', () => {
   assert.equal(v.content, '(내용 없음)');
   assert.equal(v.hasContent, false);
   assert.equal(v.feature, '-');
+});
+
+test('parseGrade new forms', () => {
+  const cases = { 초4: 'elem', 초등4: 'elem', 중2: 'middle', 중2학년: 'middle', 고1: 'high', '4학년': 'elem', '6학년': 'elem', '7학년': null, 중: 'middle', 대학: null, 중4: null, '중 2': 'middle', 초7: null, 초: 'elem', 고: 'high', 초등: 'elem', 중등: 'middle', 고등: 'high', elem: 'elem' };
+  for (const [k, v] of Object.entries(cases)) assert.equal(parseGrade(k), v, k);
+  assert.deepEqual([...GRADE_BUTTONS], ['초4', '초5', '초6', '중1', '중2', '중3', '고1', '고2', '고3']);
+});
+
+test('parseRows spaces', () => {
+  const a = parseRows('TEST1 승훈킹 4반 4학년');
+  assert.deepEqual(a.rows[0].errors, []);
+  assert.deepEqual(a.rows[0].payload, { code: 'TEST1', nickname: '승훈킹', class_name: '4반', grade_group: 'elem' });
+  const b = parseRows('RM27-03 바나나 월요일 A반 초5');
+  assert.equal(b.rows[0].payload.class_name, '월요일 A반'); assert.equal(b.rows[0].payload.grade_group, 'elem');
+  const c = parseRows('rm27-04 키위 중1');
+  assert.deepEqual(c.rows[0].payload, { code: 'RM27-04', nickname: '키위', class_name: '', grade_group: 'middle' });
+  const d = parseRows('RM27-05\t토끼\t월요일 A반\t초등');
+  assert.equal(d.rows[0].payload.class_name, '월요일 A반');
+});
+
+test('nextCode', () => {
+  assert.equal(nextCode([]), 'RM27-01');
+  assert.equal(nextCode(['RM27-01', 'RM27-09', 'TEST1']), 'RM27-10');
+  assert.equal(nextCode(['RM27-99']), 'RM27-100');
+  assert.equal(nextCode(['ABC']), 'RM27-01');
+});
+
+test('validateStudent', () => {
+  const ok = { code: 'RM27-01', nickname: '바나나', class_name: 'A반', grade_group: 'elem' };
+  assert.deepEqual(validateStudent(ok), {});
+  assert.ok(validateStudent({ ...ok, code: 'a b' }).code);
+  assert.equal(validateStudent({ ...ok, nickname: '' }).nickname, '별명을 적어 주세요');
+  assert.equal(validateStudent({ ...ok, grade_group: null }).grade, '학년을 골라 주세요');
+  assert.equal(validateStudent({ ...ok, nickname: 'ㄱ'.repeat(31) }).nickname, '별명은 30자까지예요');
+  assert.equal(validateStudent({ ...ok, class_name: 'a'.repeat(51) }).class_name, '반 이름은 50자까지예요');
+  assert.deepEqual(validateStudent({ ...ok, code: ' rm27-01 ' }), {});
+});
+
+test('kstDateString', () => {
+  assert.equal(kstDateString(new Date('2026-12-10T15:30:00Z')), '2026-12-11');
+  assert.equal(kstDateString(new Date('2026-12-10T14:59:00Z')), '2026-12-10');
 });
