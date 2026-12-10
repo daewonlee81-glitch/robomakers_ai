@@ -7,6 +7,7 @@ h1,h2,h3,.jua{font-family:Jua,"Noto Sans KR",sans-serif;font-weight:400;letter-s
 button,input,select,textarea{font:inherit;color:inherit}
 button{cursor:pointer}
 :focus-visible{outline:3px solid var(--brand);outline-offset:2px}
+.top :focus-visible{outline-color:#fff}
 /* AI 안내 띠 모양은 /banner.css. 여기서는 띠 높이(--banner)만큼 고정 요소를 내림 */
 .top{background:var(--brand);color:var(--on-brand);padding:14px max(4vw,16px);display:flex;align-items:center;gap:14px;flex-wrap:wrap}
 .top .logo{box-sizing:border-box;height:40px;width:auto;flex:none;background:#fff;border-radius:10px;padding:3px}
@@ -15,7 +16,7 @@ button{cursor:pointer}
 .top .acts{display:flex;gap:8px;flex-wrap:wrap}
 .btn{min-height:44px;padding:8px 16px;border-radius:12px;border:2px solid var(--line);background:var(--card);color:var(--ink);font-weight:700}
 .btn.p{background:var(--brand-ink);border-color:var(--brand-ink);color:var(--on-brand)}
-.top .btn.p{background:#fff;border-color:#fff;color:var(--brand-ink)}
+.top .btn.p{background:var(--brand-ink);border-color:#fff;color:#fff}
 .btn.b{background:var(--brand);border-color:var(--brand);color:var(--on-brand)}
 .btn:disabled{opacity:.6;cursor:default}
 .top .btn{border-color:transparent}

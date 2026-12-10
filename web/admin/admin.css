@@ -10,13 +10,14 @@ h3 small{font:500 13px "Noto Sans KR",sans-serif;color:var(--muted)}
 button,input,select,textarea{font:inherit;color:inherit}
 button{cursor:pointer}
 :focus-visible{outline:3px solid var(--brand);outline-offset:2px}
+.top :focus-visible{outline-color:#fff}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 .top{background:var(--brand);color:var(--on-brand);padding:12px max(3vw,16px);display:flex;align-items:center;gap:12px}
 .top .logo{box-sizing:border-box;height:40px;width:auto;flex:none;background:#fff;border-radius:10px;padding:3px}
 .top h1{flex:1;font-size:clamp(22px,3vw,30px);line-height:1.1}
 .btn{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:8px 16px;border-radius:12px;border:2px solid var(--line);background:var(--card);font-weight:700;text-decoration:none;color:var(--ink)}
 .btn.p{background:var(--brand-ink);border-color:var(--brand-ink);color:var(--on-brand)}
-.top .btn.p{background:#fff;border-color:#fff;color:var(--brand-ink)}
+.top .btn.p{background:var(--brand-ink);border-color:#fff;color:#fff}
 .btn.b{background:var(--brand);border-color:var(--brand);color:var(--on-brand)}
 .btn.d{border-color:var(--err);color:var(--err)}
 .btn.s{min-height:44px;padding:4px 10px;font-size:14px}
@@ -103,7 +104,7 @@ dialog label{display:block;margin:6px 0}
 #printCard .pc dd{margin:0;overflow-wrap:anywhere}
 #printCard .pc .pin{font-size:28px}
 @media print{
-  body{background:none;min-height:0}
-  body>*:not(#printCard){display:none!important}
-  #printCard{display:block!important}
+  body.print-card{background:none;min-height:0}
+  body.print-card>*:not(#printCard){display:none!important}
+  body.print-card #printCard{display:block!important}
 }

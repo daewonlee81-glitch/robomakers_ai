@@ -250,6 +250,9 @@ function showAddForm() {
   $('addResult').hidden = true;
   $('addForm').hidden = false;
   $('printCard').replaceChildren();
+  $('addResCode').textContent = '';
+  $('addResPin').textContent = '';
+  $('addResNick').textContent = '';
   addLast = null;
 }
 function printCardFor(code, nickname, pin) {
@@ -286,6 +289,7 @@ async function submitAdd(e) {
   addLast = { code: v.code, pin: res.pin };
   $('addResCode').textContent = v.code;
   $('addResPin').textContent = res.pin;
+  $('addResNick').textContent = v.nickname;
   $('addNote').textContent = '';
   $('addCopy').textContent = '복사';
   printCardFor(v.code, v.nickname, res.pin);
@@ -305,10 +309,15 @@ async function submitAdd(e) {
 }
 $('addForm').addEventListener('submit', submitAdd);
 $('addCopy').addEventListener('click', async () => { if (addLast) $('addCopy').textContent = (await copyText(`${addLast.code}\t${addLast.pin}`)) ? '복사됨' : '복사하지 못했어요'; });
-$('addPrint').addEventListener('click', () => window.print());
+window.addEventListener('afterprint', () => document.body.classList.remove('print-card'));
+$('addPrint').addEventListener('click', () => {
+  document.body.classList.add('print-card');
+  window.print();
+});
 $('addNext').addEventListener('click', () => {
   showAddForm();
   $('addNick').value = '';
+  $('addConsent').checked = true;
   clearAddErrs();
   addCodeEdited = false;
   refreshAddForm();
