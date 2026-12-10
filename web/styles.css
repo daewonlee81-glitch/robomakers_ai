@@ -1,17 +1,16 @@
 @import url('/banner.css');
 :root {
-  color-scheme: light dark;
-  --cobalt: #2346d8;
-  --sun: #ffcf33;
-  --coral: #e8443a;
-  --bg: light-dark(#f7f9ff, #11142a);
-  --card: light-dark(#ffffff, #1b2040);
-  --ink: light-dark(#1a2140, #eef1ff);
-  --muted: light-dark(#5b6486, #a6aed4);
-  --line: light-dark(#dbe2fa, #343b6b);
-  --lead: light-dark(#2346d8, #8ea5ff);
-  --on-lead: light-dark(#ffffff, #11142a);
-  --err: light-dark(#e8443a, #ff8f87);
+  color-scheme: light;
+  --brand: #2E6ABF;
+  --brand-ink: #1F4E99;
+  --bg: #F5F8FD;
+  --card: #FFFFFF;
+  --ink: #1A2333;
+  --muted: #5A6578;
+  --line: #D9E3F2;
+  --err: #D93A2F;
+  --on-brand: #FFFFFF;
+  --grid: #E6EEF9;
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; }
@@ -23,12 +22,12 @@ body {
   color: var(--ink);
   background-color: var(--bg);
   background-image:
-    linear-gradient(var(--line) 1px, transparent 1px),
-    linear-gradient(90deg, var(--line) 1px, transparent 1px);
+    linear-gradient(var(--grid) 1px, transparent 1px),
+    linear-gradient(90deg, var(--grid) 1px, transparent 1px);
   background-size: 24px 24px;
   background-blend-mode: normal;
 }
-h1, h2, h3 { font-family: 'Jua', 'Noto Sans KR', sans-serif; font-weight: 400; color: var(--lead); margin: 0 0 .5em; }
+h1, h2, h3 { font-family: 'Jua', 'Noto Sans KR', sans-serif; font-weight: 400; color: var(--brand-ink); margin: 0 0 .5em; }
 h1 { font-size: 1.9rem; line-height: 1.25; }
 .wrap { max-width: 440px; margin: 0 auto; padding: 24px 16px 48px; }
 .card {
@@ -37,7 +36,7 @@ h1 { font-size: 1.9rem; line-height: 1.25; }
   border-radius: 16px;
   padding: 20px;
   margin-top: 16px;
-  box-shadow: 0 4px 0 var(--sun);
+  box-shadow: 0 4px 0 var(--line);
 }
 label { display: block; font-weight: 700; margin: 14px 0 6px; }
 input[type=text], input[type=password], input[type=tel], textarea, select {
@@ -51,7 +50,7 @@ input[type=text], input[type=password], input[type=tel], textarea, select {
   border-radius: 12px;
 }
 input:focus-visible, textarea:focus-visible, button:focus-visible, a:focus-visible {
-  outline: 3px solid var(--sun);
+  outline: 3px solid var(--brand);
   outline-offset: 2px;
 }
 .btn {
@@ -65,15 +64,20 @@ input:focus-visible, textarea:focus-visible, button:focus-visible, a:focus-visib
   font-size: 1.15rem;
   text-align: center;
   text-decoration: none;
-  color: var(--on-lead);
-  background: var(--lead);
+  color: var(--on-brand);
+  background: var(--brand);
   border: 0;
   border-radius: 12px;
   cursor: pointer;
 }
-.btn.alt { color: var(--ink); background: var(--sun); }
+.btn.alt { color: var(--brand-ink); background: var(--card); border: 2px solid var(--brand); }
 .btn:disabled { opacity: .6; cursor: default; }
 .error { min-height: 1.6em; margin: 12px 0 0; color: var(--err); font-weight: 700; }
 .rules { padding-left: 1.2em; margin: 0; }
 .rules li { margin: 8px 0; }
 .hidden { display: none !important; }
+.brand-head { display: flex; align-items: center; gap: 12px; }
+.brand-head h1 { margin: 0; }
+.logo { height: 40px; width: auto; flex: none; }
+.logo.big { display: block; height: 64px; width: auto; margin: 0 auto 8px; }
+.logo.big + h1 { text-align: center; }
