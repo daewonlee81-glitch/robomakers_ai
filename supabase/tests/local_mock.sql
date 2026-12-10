@@ -2,7 +2,8 @@
 -- so they can run on a throwaway local Postgres (NOT for a Supabase project).
 --   psql -v ON_ERROR_STOP=1 -f local_mock.sql -f ../migrations/0001_schema.sql \
 --        -f ../migrations/0002_hardening.sql -f ../migrations/0003_purge.sql -f rls_check.sql
--- (purge_check.sql the same way, after 0003_purge.sql)
+-- (purge_check.sql and submissions_check.sql the same way, after 0004_submissions.sql;
+--  rls_check.sql also passes with 0004 added)
 -- Run as a role named postgres (owner of the migrated objects, like on Supabase).
 -- Mirrors: roles anon/authenticated/service_role, auth.users + auth.uid() + auth.jwt() + sessions/refresh_tokens,
 -- a cron.schedule() stand-in for pg_cron, storage.buckets/

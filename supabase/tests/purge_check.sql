@@ -1,10 +1,13 @@
 -- Retention purge check for robomakers-ai (Task 6, migration 0003_purge): purge_expired,
 -- revoke_sessions, set_budget_alert_month, auth_user_id_by_email, classes.name unique.
+-- Also the submissions part of purge_expired (migration 0004_submissions): rows deleted,
+-- students with submissions/<id>/ files queued for purge_storage.
 -- Runs as one transaction and ends in ROLLBACK. Any failed expectation aborts with
 -- 'FAIL <n>: …'. Success = 'ALL PURGE CHECKS PASSED'.
 -- Local run (throwaway Postgres, see local_mock.sql), from supabase/tests:
 --   psql -v ON_ERROR_STOP=1 -f local_mock.sql -f ../migrations/0001_schema.sql \
---        -f ../migrations/0002_hardening.sql -f ../migrations/0003_purge.sql -f purge_check.sql
+--        -f ../migrations/0002_hardening.sql -f ../migrations/0003_purge.sql \
+--        -f ../migrations/0004_submissions.sql -f purge_check.sql
 --
 -- Fixed ids (only live inside this transaction):
 --   E  = student in a class that ended 7 months ago (purged)   eeeeeeee-0000-4000-8000-00000000000e
@@ -12,6 +15,8 @@
 --   Bd = student in a class that ended exactly 6 months ago (kept: end + 6 months = today, not < today)
 --                                                               eeeeeeee-0000-4000-8000-0000000000bd
 --   N  = student in a class without an end date (kept)         eeeeeeee-0000-4000-8000-0000000000aa
+--   S  = expired class, only a submissions/<id>/ file (queued)  eeeeeeee-0000-4000-8000-00000000005a
+--   R  = expired class, only a submissions row (purged)        eeeeeeee-0000-4000-8000-00000000005b
 
 begin;
 
@@ -79,6 +84,13 @@ where s.code like 'PURGE-%' and m.feature = 'robot_chat';
 insert into storage.objects (bucket_id, name) values
   ('figures', 'eeeeeeee-0000-4000-8000-00000000000e/inv/img.jpg'),
   ('figures', 'eeeeeeee-0000-4000-8000-00000000000f/inv/img.jpg');
+
+-- submissions for E and K: a row each, and E's file in the submissions bucket
+insert into public.submissions (student_id, path, file_name, ext, size_bytes) values
+  ('eeeeeeee-0000-4000-8000-00000000000e', 'eeeeeeee-0000-4000-8000-00000000000e/11111111-0000-4000-8000-00000000000e.pdf', 'E 보고서.pdf', 'pdf', 1),
+  ('eeeeeeee-0000-4000-8000-00000000000f', 'eeeeeeee-0000-4000-8000-00000000000f/11111111-0000-4000-8000-00000000000f.pdf', 'K 보고서.pdf', 'pdf', 1);
+insert into storage.objects (bucket_id, name) values
+  ('submissions', 'eeeeeeee-0000-4000-8000-00000000000e/11111111-0000-4000-8000-00000000000e.pdf');
 
 -- sessions + refresh tokens for E and K (for revoke_sessions)
 insert into auth.sessions (id, user_id) values
@@ -155,6 +167,10 @@ begin
   if (select count(*) from public.flags where student_id = E) <> 0 then raise exception 'FAIL 2.3: E flags left'; end if;
   if (select count(*) from public.conversations where student_id = E) <> 0 then raise exception 'FAIL 2.4: E conversations left'; end if;
   if (select count(*) from public.inventions where student_id = E) <> 0 then raise exception 'FAIL 2.5: E inventions left'; end if;
+  if (select count(*) from public.submissions where student_id = E) <> 0 then raise exception 'FAIL 2.5a: E submissions rows left'; end if;
+  if (select count(*) from public.submissions where student_id = 'eeeeeeee-0000-4000-8000-00000000000f') <> 1 then
+    raise exception 'FAIL 2.5b: K''s submissions row (class not expired) was purged';
+  end if;
 
   -- cost kept, per KST month
   if (select coalesce(sum(cost_usd), 0) from public.cost_archive where month = '2026-05') <> b.may + 2 then
@@ -200,6 +216,9 @@ begin
   end if;
   if (select count(*) from storage.objects where bucket_id = 'figures' and name like 'eeeeeeee-%') <> 2 then
     raise exception 'FAIL 2.15: storage rows touched by SQL';
+  end if;
+  if (select count(*) from storage.objects where bucket_id = 'submissions' and name like 'eeeeeeee-%') <> 1 then
+    raise exception 'FAIL 2.15a: submissions storage rows touched by SQL';
   end if;
 end $$;
 
@@ -312,6 +331,50 @@ begin
      or has_function_privilege('authenticated', 'public.auth_user_id_by_email(text)', 'execute')
      or not has_function_privilege('service_role', 'public.auth_user_id_by_email(text)', 'execute') then
     raise exception 'FAIL 6.4: auth_user_id_by_email must be service_role only';
+  end if;
+end $$;
+
+-- ---------------------------------------------------------------- submissions only (0004)
+-- S has nothing but a file under submissions/<S>/ → queued for purge_storage (like figures);
+-- R has nothing but a submissions row → row deleted. Both in E's expired class.
+insert into auth.users (instance_id, id, aud, role, email) values
+  ('00000000-0000-0000-0000-000000000000', 'eeeeeeee-0000-4000-8000-00000000005a', 'authenticated', 'authenticated', 'purge-s@purge-test.invalid'),
+  ('00000000-0000-0000-0000-000000000000', 'eeeeeeee-0000-4000-8000-00000000005b', 'authenticated', 'authenticated', 'purge-r@purge-test.invalid');
+insert into public.students (id, code, nickname, class_id, grade_group) values
+  ('eeeeeeee-0000-4000-8000-00000000005a', 'PURGE-S', '에스', 'cccccccc-0000-4000-8000-00000000000e', 'elem'),
+  ('eeeeeeee-0000-4000-8000-00000000005b', 'PURGE-R', '알', 'cccccccc-0000-4000-8000-00000000000e', 'elem');
+insert into storage.objects (bucket_id, name) values
+  ('submissions', 'eeeeeeee-0000-4000-8000-00000000005a/x.pdf');
+insert into public.submissions (student_id, path, file_name, ext, size_bytes) values
+  ('eeeeeeee-0000-4000-8000-00000000005b', 'eeeeeeee-0000-4000-8000-00000000005b/11111111-0000-4000-8000-00000000005b.hwp', 'R.hwp', 'hwp', 1);
+
+set local role service_role;
+create temp table _r7 on commit drop as select public.purge_expired() as cnt;
+reset role;
+
+do $$
+declare
+  S constant uuid := 'eeeeeeee-0000-4000-8000-00000000005a';
+  R constant uuid := 'eeeeeeee-0000-4000-8000-00000000005b';
+  n int;
+begin
+  n := (select cnt from _r7);
+  if n <> 2 then raise exception 'FAIL 7.1: purge_expired() = %, expected 2 (S and R)', n; end if;
+  if (select count(*) from public.purge_queue where student_id in (S, R)) <> 2 then
+    raise exception 'FAIL 7.2: S (submissions file) / R not queued for purge_storage';
+  end if;
+  if exists (select 1 from public.submissions where student_id = R) then
+    raise exception 'FAIL 7.3: R''s submissions row not purged';
+  end if;
+  if (select count(*) from storage.objects where bucket_id = 'submissions' and name = S::text || '/x.pdf') <> 1 then
+    raise exception 'FAIL 7.4: SQL touched S''s submissions file (purge_storage removes it)';
+  end if;
+  -- already queued → not counted again
+  n := public.purge_expired();
+  if n <> 0 then raise exception 'FAIL 7.5: purge_expired() after queueing S = %, expected 0', n; end if;
+  -- K's row (class not expired) still there
+  if (select count(*) from public.submissions where student_id = 'eeeeeeee-0000-4000-8000-00000000000f') <> 1 then
+    raise exception 'FAIL 7.6: K''s submissions row was purged';
   end if;
 end $$;
 
