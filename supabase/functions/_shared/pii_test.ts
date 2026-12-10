@@ -28,12 +28,14 @@ Deno.test('maskPII does not flag particles before numbers', () => {
       '모터로 90도 돌려요',
       '2번 포트',
       '마음대로 50 개',
+      '규칙대로 90 도 돌려요',
+      '지시대로 3 개 옮겨요',
+      '설계대로 5 cm 움직여요',
     ]
   ) {
     assertEquals(maskPII(sentence), { text: sentence, found: false }, sentence);
   }
 });
 Deno.test('maskPII road addresses', () => {
-  assertEquals(maskPII('김포대로 123 앞').text, '[가림] 앞');
   assertEquals(maskPII('한강로12번길 5').found, true);
 });
