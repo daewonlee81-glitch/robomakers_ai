@@ -1,13 +1,12 @@
 import { sb, requireStudent, chatStream, aiBanner, logout } from '../app.js';
+import { createController, LIST_FAIL } from './state.js';
 import { renderMessage, lengthState, remainingText, convTitle, sendKey, TOO_LONG } from './render.js';
 
 const $ = (id) => document.getElementById(id);
 const MODES = { chat: 'robot_chat', code: 'robot_code' };
 const LOAD_FAIL = '불러오지 못했어요. 인터넷 연결을 확인하고 다시 해 볼까요?';
-const RETRY_HINT = '답변이 끊겼어요. 다시 해 볼까요? 위 글은 그대로 두었어요. 보낸 글을 다시 보내면 돼요.';
 
 let me = null;
-let convId = null;
 let mode = 'chat';
 let streaming = false;
 let remaining;
@@ -83,32 +82,31 @@ function renderList() {
     b.textContent = convTitle(c);
     b.title = convTitle(c);
     b.dataset.id = c.id;
-    if (c.id === convId) b.setAttribute('aria-current', 'true');
+    if (c.id === ctl.state.convId) b.setAttribute('aria-current', 'true');
     b.disabled = streaming;
     li.append(b);
     ul.append(li);
   }
 }
 
-async function loadList() {
+async function fetchList() {
   const { data, error } = await sb.from('conversations').select('id,title,created_at')
     .eq('student_id', me.id).order('created_at', { ascending: false });
-  if (error) {
-    $('convItems').innerHTML = '';
-    const li = document.createElement('li');
-    li.className = 'empty';
-    li.textContent = LOAD_FAIL;
-    $('convItems').append(li);
-    return;
-  }
-  convs = data ?? [];
-  renderList();
+  return error ? null : (data ?? []);
+}
+
+function toast(t) {
+  const el = $('toast');
+  el.textContent = t;
+  el.hidden = false;
+  clearTimeout(toast.t);
+  toast.t = setTimeout(() => { el.hidden = true; }, 4000);
 }
 
 async function openConv(id) {
   const seq = ++loadSeq;
   showNotice('');
-  convId = id;
+  ctl.open(id);
   renderList();
   closeDrawer();
   const { data, error } = await sb.from('messages').select('role,content,created_at')
@@ -122,7 +120,7 @@ async function openConv(id) {
 
 function newConv() {
   loadSeq++;
-  convId = null;
+  ctl.reset();
   clearLog();
   showNotice('');
   renderList();
@@ -135,53 +133,48 @@ function closeDrawer() {
   $('listToggle').setAttribute('aria-expanded', 'false');
 }
 
+let bubble = null;
+let raf = 0;
+let pending = '';
+const paint = () => { raf = 0; if (bubble) { bubble.innerHTML = renderMessage(pending); scrollDown(); } };
+
+const ctl = createController({
+  stream: (body, onDelta) => chatStream(body, onDelta),
+  fetchList,
+  ui: {
+    notice: showNotice,
+    streaming: setStreaming,
+    userBubble: (t) => addBubble('user', t),
+    aiStart: () => { pending = ''; bubble = addBubble('ai', ''); },
+    aiText: (t) => { pending = t; if (!raf) raf = requestAnimationFrame(paint); },
+    aiCut: () => { if (raf) cancelAnimationFrame(raf); paint(); bubble?.classList.add('cut'); },
+    discard: () => {
+      if (raf) cancelAnimationFrame(raf);
+      raf = 0;
+      bubble?.remove();
+      $('log').lastElementChild?.remove();
+      bubble = null;
+    },
+    hello: () => { if (!$('log').children.length) clearLog(); },
+    clearInput: () => { $('input').value = ''; },
+    restoreInput: (t) => { $('input').value = t; updateInput(); },
+    remaining: (r) => { remaining = r; $('remain').textContent = remainingText(r); },
+    list: (l) => { convs = l; renderList(); },
+    listFailed: (had) => {
+      if (had) { toast(LIST_FAIL); return; }
+      const li = document.createElement('li');
+      li.className = 'empty';
+      li.textContent = LOAD_FAIL;
+      $('convItems').replaceChildren(li);
+    },
+    logoutSoon: () => setTimeout(async () => { await logout(); location.href = '/'; }, 3000),
+  },
+});
+
 async function send() {
-  if (streaming) return;
   const raw = $('input').value;
-  const s = lengthState(raw);
-  if (s.empty) return;
-  if (s.over) { showNotice(TOO_LONG); return; }
-  showNotice('');
-  const wasNew = !convId;
-  addBubble('user', raw);
-  $('input').value = '';
-  const bubble = addBubble('ai', '');
-  let text = '';
-  let raf = 0;
-  const paint = () => { raf = 0; bubble.innerHTML = renderMessage(text); scrollDown(); };
-  setStreaming(true);
-  const body = { feature: MODES[mode], text: raw };
-  if (convId) body.conversationId = convId;
-  let res;
-  try {
-    res = await chatStream(body, (d) => { text += d; if (!raf) raf = requestAnimationFrame(paint); });
-  } catch {
-    res = { error: { code: 'network', message: RETRY_HINT } };
-  }
-  if (raf) cancelAnimationFrame(raf);
-  paint();
-  if (res.done) {
-    const d = res.done;
-    if (d.remaining) remaining = d.remaining;
-    $('remain').textContent = remainingText(remaining);
-    if (d.conversationId && d.conversationId !== convId) convId = d.conversationId;
-    setStreaming(false);
-    if (wasNew || !convs.some((c) => c.id === convId)) await loadList();
-    else renderList();
-    $('input').focus();
-    return;
-  }
-  const err = res.error ?? { code: 'server', message: '' };
-  if (err.code === 'network' && text) {
-    bubble.classList.add('cut');
-    showNotice(RETRY_HINT);
-  } else {
-    if (!text) { bubble.remove(); $('log').lastElementChild?.remove(); }
-    $('input').value = raw; // keep their writing so nothing is lost
-    showNotice(err.message);
-  }
-  setStreaming(false);
-  if (convId === null && wasNew) renderList();
+  await ctl.send(raw, mode);
+  $('input').focus();
 }
 
 async function copyCode(btn) {
@@ -220,7 +213,8 @@ async function init() {
   });
   $('form').addEventListener('submit', (e) => { e.preventDefault(); send(); });
   updateInput();
-  await loadList();
+  ctl.setList([]);
+  await ctl.refresh();
 }
 
 init();

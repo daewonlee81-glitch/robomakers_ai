@@ -4,7 +4,7 @@
 :root{color-scheme:light dark;--bg:light-dark(#f7f9ff,#0f1530);--grid:light-dark(#dde5ff,#1b2550);--ink:light-dark(#141a33,#eef1ff);--soft:light-dark(#4b5370,#aab3d8);--card:light-dark(#fff,#18204a);--line:light-dark(#c9d3f5,#2c3a78);--blue:light-dark(#2346d8,#7d95ff);--blueink:light-dark(#fff,#0f1530);--sun:#ffcf33;--coral:light-dark(#e8443a,#ff7a70);--codebg:light-dark(#101735,#0a0f28);--codeink:#e8ecff}
 *{box-sizing:border-box;min-width:0}
 html,body{margin:0}
-body{background:var(--bg);background-image:linear-gradient(var(--grid) 1px,transparent 1px),linear-gradient(90deg,var(--grid) 1px,transparent 1px);background-size:24px 24px;color:var(--ink);font:16px/1.6 "Noto Sans KR",system-ui,sans-serif;overflow-x:clip}
+body{height:100dvh;display:flex;flex-direction:column;background:var(--bg);background-image:linear-gradient(var(--grid) 1px,transparent 1px),linear-gradient(90deg,var(--grid) 1px,transparent 1px);background-size:24px 24px;color:var(--ink);font:16px/1.6 "Noto Sans KR",system-ui,sans-serif;overflow-x:clip}
 h1{font-family:Jua,"Noto Sans KR",sans-serif;font-weight:400}
 button,textarea{font:inherit;color:inherit}
 button{cursor:pointer}
@@ -20,7 +20,7 @@ button{cursor:pointer}
 .btn:disabled{opacity:.55;cursor:default}
 .top .btn{border-color:transparent}
 .top .btn.out{background:transparent;color:var(--blueink);border-color:color-mix(in srgb,var(--blueink) 60%,transparent)}
-.layout{display:grid;grid-template-columns:260px minmax(0,1fr);gap:16px;max-width:1200px;margin:0 auto;padding:16px max(3vw,12px);height:calc(100dvh - 38px - 80px);min-height:520px}
+.layout{flex:1 1 0;width:100%;min-height:0;display:grid;grid-template-columns:260px minmax(0,1fr);gap:16px;max-width:1200px;margin:0 auto;padding:16px max(3vw,12px);min-height:0}
 .convs{background:var(--card);border:2px solid var(--line);border-radius:16px;padding:12px;display:flex;flex-direction:column;gap:10px;overflow:hidden}
 .convs ul{list-style:none;margin:0;padding:0;overflow:auto;display:flex;flex-direction:column;gap:6px}
 .convs li.empty{color:var(--soft);font-size:14px;padding:6px}
@@ -32,7 +32,7 @@ button{cursor:pointer}
 .log{flex:1;overflow:auto;padding:16px;display:flex;flex-direction:column;gap:12px}
 .hello{color:var(--soft);margin:0}
 .msg{max-width:min(46em,100%);padding:10px 14px;border-radius:16px;overflow-wrap:anywhere}
-.msg.user{align-self:flex-end;background:var(--blue);color:var(--blueink);border-bottom-right-radius:4px;white-space:normal}
+.msg.user{align-self:flex-end;background:var(--blue);color:var(--blueink);border-bottom-right-radius:4px;white-space:pre-wrap;overflow-wrap:anywhere}
 .msg.ai{align-self:flex-start;background:var(--grid);border-bottom-left-radius:4px}
 .msg.ai.cut::after{content:"답변이 끊겼어요";display:block;margin-top:6px;font-size:13px;color:var(--coral);font-weight:700}
 .para+.para,.para+.code,.code+.para,.code+.code{margin-top:8px}
@@ -57,7 +57,7 @@ textarea{width:100%;min-height:88px;max-height:40vh;resize:vertical;padding:10px
 .menu{display:none}
 @media (max-width:899px){
   .menu{display:inline-flex}
-  .layout{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);height:calc(100dvh - 38px - 110px);gap:10px}
+  .layout{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);gap:10px}
   .convs{display:none;max-height:40vh}
   .convs.open{display:flex}
   .left{margin-left:0;flex:1 1 100%}
@@ -65,3 +65,6 @@ textarea{width:100%;min-height:88px;max-height:40vh;resize:vertical;padding:10px
   .convs{max-height:32vh}
 }
 @media (prefers-reduced-motion:no-preference){.copy{transition:background .15s}.copy:hover{background:#ffffff20}}
+
+.toast{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:12px;font-weight:700;z-index:50;max-width:90vw}
+.toast[hidden]{display:none}
