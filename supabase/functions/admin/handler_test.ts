@@ -20,6 +20,8 @@ class FakeDb implements AdminDb {
   flags = new Map<number, { reviewed: boolean }>();
   queue: string[] = [];
   files = new Set<string>();
+  subFiles = new Set<string>();
+  failRemoveIn = new Set<string>();
   revoked: string[] = [];
   deletedAuth: string[] = [];
   calls: string[] = [];
@@ -136,10 +138,10 @@ class FakeDb implements AdminDb {
     this.queue = this.queue.filter((q) => q !== studentId);
     return Promise.resolve();
   }
-  listFigures(prefix: string) {
+  listObjects(bucket: 'figures' | 'submissions', prefix: string) {
     const p = prefix.endsWith('/') ? prefix : `${prefix}/`;
     const seen = new Map<string, StorageEntry>();
-    for (const f of this.files) {
+    for (const f of this.bucketFiles(bucket)) {
       if (!f.startsWith(p)) continue;
       const rest = f.slice(p.length);
       const [head, ...tail] = rest.split('/');
@@ -147,10 +149,14 @@ class FakeDb implements AdminDb {
     }
     return Promise.resolve([...seen.values()]);
   }
-  removeFigures(paths: string[]) {
-    if (this.failRemove) return Promise.reject(new Error('storage down'));
-    for (const p of paths) this.files.delete(p);
+  removeObjects(bucket: 'figures' | 'submissions', paths: string[]) {
+    if (this.failRemove || this.failRemoveIn.has(bucket)) return Promise.reject(new Error('storage down'));
+    const set = this.bucketFiles(bucket);
+    for (const p of paths) set.delete(p);
     return Promise.resolve();
+  }
+  bucketFiles(bucket: 'figures' | 'submissions') {
+    return bucket === 'figures' ? this.files : this.subFiles;
   }
 }
 
@@ -637,6 +643,55 @@ Deno.test('purge_storage: storage failure keeps the student queued', async () =>
   db.queue = [S1];
   db.files = new Set([`${S1}/inv1/img.jpg`]);
   db.failRemove = true;
+  const r = await call({ action: 'purge_storage' });
+  assertEquals(r.status, 500);
+  assertEquals(db.queue, [S1]);
+});
+
+Deno.test('purge_storage: also clears submissions (flat files only), counts both buckets', async () => {
+  const { call, db } = setup();
+  const S1 = '33333333-0000-4000-8000-000000000001';
+  const S2 = '33333333-0000-4000-8000-000000000002';
+  db.queue = [S1, S2];
+  db.files = new Set([`${S1}/inv1/img.jpg`]);
+  db.subFiles = new Set([`${S1}/a.pdf`, `${S1}/b.png`, `${S2}/c.zip`, `${S2}/sub/deep.txt`, `${S1}x/d.pdf`]);
+  const r = await call({ action: 'purge_storage' });
+  assertEquals(r.status, 200);
+  assertEquals(r.body, { students: 2, removed: 4 });
+  assertEquals(db.queue, []);
+  assertEquals([...db.files], []);
+  assertEquals([...db.subFiles].sort(), [`${S1}x/d.pdf`, `${S2}/sub/deep.txt`]);
+});
+
+Deno.test('purge_storage: submissions-only student is purged', async () => {
+  const { call, db } = setup();
+  const S1 = '33333333-0000-4000-8000-000000000001';
+  db.queue = [S1];
+  db.subFiles = new Set([`${S1}/a.pdf`]);
+  const r = await call({ action: 'purge_storage' });
+  assertEquals(r.body, { students: 1, removed: 1 });
+  assertEquals(db.queue, []);
+});
+
+Deno.test('purge_storage: submissions removal failure keeps the student queued', async () => {
+  const { call, db } = setup();
+  const S1 = '33333333-0000-4000-8000-000000000001';
+  db.queue = [S1];
+  db.files = new Set([`${S1}/inv1/img.jpg`]);
+  db.subFiles = new Set([`${S1}/a.pdf`]);
+  db.failRemoveIn.add('submissions');
+  const r = await call({ action: 'purge_storage' });
+  assertEquals(r.status, 500);
+  assertEquals(db.queue, [S1]);
+});
+
+Deno.test('purge_storage: figures removal failure keeps the student queued even with submissions', async () => {
+  const { call, db } = setup();
+  const S1 = '33333333-0000-4000-8000-000000000001';
+  db.queue = [S1];
+  db.files = new Set([`${S1}/inv1/img.jpg`]);
+  db.subFiles = new Set([`${S1}/a.pdf`]);
+  db.failRemoveIn.add('figures');
   const r = await call({ action: 'purge_storage' });
   assertEquals(r.status, 500);
   assertEquals(db.queue, [S1]);

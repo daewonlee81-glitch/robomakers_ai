@@ -19,6 +19,8 @@ export type StudentPatch = {
   daily_limits?: Record<string, number> | null;
 };
 
+export type StorageBucket = 'figures' | 'submissions';
+
 export type StorageEntry = { name: string; folder: boolean };
 
 export interface AdminDb {
@@ -54,9 +56,9 @@ export interface AdminDb {
   /** student ids waiting for figure removal, oldest first. */
   purgeQueue(limit: number): Promise<string[]>;
   dequeue(studentId: string): Promise<void>;
-  /** one level of the figures bucket under `prefix` (all pages). */
-  listFigures(prefix: string): Promise<StorageEntry[]>;
-  removeFigures(paths: string[]): Promise<void>;
+  /** one level of `bucket` under `prefix` (all pages). */
+  listObjects(bucket: StorageBucket, prefix: string): Promise<StorageEntry[]>;
+  removeObjects(bucket: StorageBucket, paths: string[]): Promise<void>;
 }
 
 function check<T>(r: { data: T; error: { message: string } | null }, what: string): T {
@@ -70,7 +72,6 @@ export function createSupabaseAdminDb(url: string, serviceKey: string): AdminDb 
   const sb: SupabaseClient = createClient(url, serviceKey, {
     auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
   });
-  const figures = () => sb.storage.from('figures');
 
   return {
     async userIdFromJwt(jwt) {
@@ -181,10 +182,10 @@ export function createSupabaseAdminDb(url: string, serviceKey: string): AdminDb 
     async dequeue(studentId) {
       check(await sb.from('purge_queue').delete().eq('student_id', studentId), 'dequeue');
     },
-    async listFigures(prefix) {
+    async listObjects(bucket, prefix) {
       const out: StorageEntry[] = [];
       for (let offset = 0;; offset += PAGE) {
-        const { data, error } = await figures().list(prefix, { limit: PAGE, offset, sortBy: { column: 'name', order: 'asc' } });
+        const { data, error } = await sb.storage.from(bucket).list(prefix, { limit: PAGE, offset, sortBy: { column: 'name', order: 'asc' } });
         if (error) throw new Error(`storage list ${prefix}: ${error.message}`);
         const page = data ?? [];
         // folders come back as entries without an id
@@ -192,9 +193,9 @@ export function createSupabaseAdminDb(url: string, serviceKey: string): AdminDb 
         if (page.length < PAGE) return out;
       }
     },
-    async removeFigures(paths) {
+    async removeObjects(bucket, paths) {
       for (let i = 0; i < paths.length; i += PAGE) {
-        const { error } = await figures().remove(paths.slice(i, i + PAGE));
+        const { error } = await sb.storage.from(bucket).remove(paths.slice(i, i + PAGE));
         if (error) throw new Error(`storage remove: ${error.message}`);
       }
     },

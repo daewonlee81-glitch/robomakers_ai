@@ -1,6 +1,6 @@
 // POST /functions/v1/admin — teacher-only account management, body {action, ...}.
 // All I/O goes through the injected AdminDb so the handler is testable without network.
-import type { AdminDb, NewStudent, StudentPatch } from '../_shared/admin_db.ts';
+import type { AdminDb, NewStudent, StorageBucket, StudentPatch } from '../_shared/admin_db.ts';
 import { mergeSettings } from '../_shared/db.ts';
 import type { GradeGroup, Settings } from '../_shared/types.ts';
 
@@ -214,12 +214,12 @@ export function createHandler(deps: AdminDeps): (req: Request) => Promise<Respon
     return { code, pin };
   }
 
-  async function listAll(prefix: string, depth: number): Promise<string[]> {
+  async function listAll(bucket: StorageBucket, prefix: string, depth: number): Promise<string[]> {
     const out: string[] = [];
-    for (const e of await db.listFigures(prefix)) {
+    for (const e of await db.listObjects(bucket, prefix)) {
       const path = `${prefix}/${e.name}`;
       if (!e.folder) out.push(path);
-      else if (depth > 0) out.push(...(await listAll(path, depth - 1)));
+      else if (depth > 0) out.push(...(await listAll(bucket, path, depth - 1)));
     }
     return out;
   }
@@ -311,11 +311,14 @@ export function createHandler(deps: AdminDeps): (req: Request) => Promise<Respon
         let removed = 0;
         for (const id of await db.purgeQueue(PURGE_BATCH)) {
           // figures/<student_id>/<invention_id>/<file>; depth 2 also catches stray deeper folders
-          const paths = UUID_RE.test(id) ? await listAll(id, 2) : [];
-          if (paths.length) await db.removeFigures(paths);
+          // submissions/<student_id>/<uuid>.<ext>: flat, files only. Any removal error throws before dequeue → retried next run.
+          const figs = UUID_RE.test(id) ? await listAll('figures', id, 2) : [];
+          const subs = UUID_RE.test(id) ? await listAll('submissions', id, 0) : [];
+          if (figs.length) await db.removeObjects('figures', figs);
+          if (subs.length) await db.removeObjects('submissions', subs);
           await db.dequeue(id);
           students++;
-          removed += paths.length;
+          removed += figs.length + subs.length;
         }
         return json(200, { students, removed }, cors);
       }
