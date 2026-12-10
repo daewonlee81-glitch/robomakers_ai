@@ -2,6 +2,9 @@
 -- Runs as one transaction and ends in ROLLBACK: every row it creates
 -- (auth.users, students, inventions, messages, storage.objects …) is thrown away.
 -- Any failed expectation aborts with 'FAIL <n>: …'. Success = 'ALL RLS CHECKS PASSED'.
+-- Needs migrations 0001 + 0002. Local run (throwaway Postgres, see local_mock.sql):
+--   psql -v ON_ERROR_STOP=1 -f local_mock.sql -f ../migrations/0001_schema.sql \
+--        -f ../migrations/0002_hardening.sql -f rls_check.sql
 --
 -- Fixed ids (only live inside this transaction):
 --   A  = student A          aaaaaaaa-0000-4000-8000-00000000000a
@@ -109,13 +112,30 @@ begin
   end if;
 end $$;
 
+-- future objects in public start locked (0002 default privileges); probes are rolled back
+create table public._rls_probe (x int);
+create function public._rls_probe_fn() returns int language sql as 'select 1';
+do $$
+begin
+  if has_table_privilege('anon', 'public._rls_probe', 'select')
+     or has_table_privilege('authenticated', 'public._rls_probe', 'select')
+     or has_table_privilege('authenticated', 'public._rls_probe', 'insert') then
+    raise exception 'FAIL 0.8: a new public table is open to anon/authenticated by default';
+  end if;
+  if has_function_privilege('anon', 'public._rls_probe_fn()', 'execute') then
+    raise exception 'FAIL 0.9: a new public function is executable by anon by default';
+  end if;
+end $$;
+drop function public._rls_probe_fn();
+drop table public._rls_probe;
+
 -- ---------------------------------------------------------------- student A
 set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"aaaaaaaa-0000-4000-8000-00000000000a","role":"authenticated"}', true);
 
 do $$
 declare
-  n int; ok boolean; err text; ts1 timestamptz; ts2 timestamptz; d jsonb; a jsonb;
+  n int; ok boolean; err text; ts1 timestamptz; ts2 timestamptz; d jsonb; aj jsonb;
   A constant uuid := 'aaaaaaaa-0000-4000-8000-00000000000a';
   B constant uuid := 'aaaaaaaa-0000-4000-8000-00000000000b';
   IA constant uuid := 'bbbbbbbb-0000-4000-8000-00000000000a';
@@ -259,11 +279,11 @@ begin
 
   -- correct p_expected → saved; name/school/teacher stripped; ai untouched
   ts1 := public.save_invention(IA, '{"motive":"new","name":"홍길동","school":"OO초","teacher":"김선생"}', '새 제목', '2026-01-01T00:00:00Z');
-  select data, ai into d, a from public.inventions where id = IA and updated_at = ts1 and title = '새 제목';
+  select data, ai into d, aj from public.inventions where id = IA and updated_at = ts1 and title = '새 제목';
   if d is null then raise exception 'FAIL 3.5: saved row not visible with returned updated_at'; end if;
   if d ?| array['name', 'school', 'teacher'] then raise exception 'FAIL 3.6: private keys stored: %', d; end if;
   if d->>'motive' <> 'new' then raise exception 'FAIL 3.7: data not saved: %', d; end if;
-  if a <> '{"motive":"prev","goal":"server"}'::jsonb then raise exception 'FAIL 3.8: save changed ai: %', a; end if;
+  if aj <> '{"motive":"prev","goal":"server"}'::jsonb then raise exception 'FAIL 3.8: save changed ai: %', aj; end if;
 
   -- the other device still holds the old timestamp → conflict; chained save with new ts → ok and later
   err := null;
@@ -280,6 +300,11 @@ begin
   select count(*) into n from public.inventions
    where id = 'bbbbbbbb-0000-4000-8000-0000000000aa' and student_id = A and updated_at = ts1 and ai = '{}'::jsonb;
   if n <> 1 then raise exception 'FAIL 3.11: new invention not inserted for A'; end if;
+
+  -- title is capped at 200 characters
+  perform public.save_invention('bbbbbbbb-0000-4000-8000-0000000000aa', '{}', repeat('가', 300), ts1);
+  select char_length(title) into n from public.inventions where id = 'bbbbbbbb-0000-4000-8000-0000000000aa';
+  if n <> 200 then raise exception 'FAIL 3.12: title length %, expected 200', n; end if;
 
   -- storage: own folder only
   select count(*) into n from storage.objects where bucket_id = 'figures' and name like 'aaaaaaaa-0000-4000-8000-00000000000b/%';
@@ -358,6 +383,12 @@ begin
   end;
   if err is distinct from 'not_active' then raise exception 'FAIL 6.1: user without students row saved (→ %)', coalesce(err, 'success'); end if;
   if (select count(*) from public.students) <> 0 then raise exception 'FAIL 6.2: non-student sees students rows'; end if;
+  -- an auth user without a students row cannot upload, even into its own folder
+  begin
+    insert into storage.objects (bucket_id, name) values ('figures', 'aaaaaaaa-0000-4000-8000-00000000000d/x/img.jpg');
+    raise exception 'FAIL 6.3: user without students row uploaded a figure';
+  exception when insufficient_privilege then null;
+  end;
 end $$;
 reset role;
 
@@ -429,7 +460,33 @@ begin
   end;
   if err is distinct from 'not_active' then raise exception 'FAIL 8.1: inactive student saved (→ %)', coalesce(err, 'success'); end if;
 end $$;
+-- inactive student: no access to own figures (read, upload, overwrite, delete); Review Focus 5
+do $$
+declare n int; ok boolean;
+begin
+  if public.is_active_student() then raise exception 'FAIL 8.2: is_active_student() true for inactive student'; end if;
+  select count(*) into n from storage.objects where bucket_id = 'figures' and name like 'aaaaaaaa-0000-4000-8000-00000000000b/%';
+  if n <> 0 then raise exception 'FAIL 8.3: inactive student reads % own figures', n; end if;
+  ok := false;
+  begin
+    insert into storage.objects (bucket_id, name) values ('figures', 'aaaaaaaa-0000-4000-8000-00000000000b/bbbbbbbb-0000-4000-8000-00000000000b/sImg.jpg');
+  exception when insufficient_privilege then ok := true;
+  end;
+  if not ok then raise exception 'FAIL 8.4: inactive student uploaded a figure'; end if;
+  update storage.objects set metadata = '{"overwrite":true}' where bucket_id = 'figures' and name like 'aaaaaaaa-0000-4000-8000-00000000000b/%';
+  get diagnostics n = row_count;
+  if n <> 0 then raise exception 'FAIL 8.5: inactive student overwrote % own figures', n; end if;
+  delete from storage.objects where bucket_id = 'figures' and name like 'aaaaaaaa-0000-4000-8000-00000000000b/%';
+  get diagnostics n = row_count;
+  if n <> 0 then raise exception 'FAIL 8.6: inactive student deleted % own figures', n; end if;
+end $$;
 reset role;
+do $$
+begin
+  if (select count(*) from storage.objects where bucket_id = 'figures' and name like 'aaaaaaaa-0000-4000-8000-00000000000b/%') <> 1 then
+    raise exception 'FAIL 8.7: B''s figure changed while B was inactive';
+  end if;
+end $$;
 
 -- ---------------------------------------------------------------- anon: nothing anywhere
 set local role anon;
@@ -453,7 +510,8 @@ begin
     'select public.usage_today(''aaaaaaaa-0000-4000-8000-00000000000a'', ''invent'')',
     'select public.cost_this_month()',
     'select public.promote_teacher(''rls-a@rls-test.invalid'')',
-    'select public.is_teacher()'
+    'select public.is_teacher()',
+    'select public.is_active_student()'
   ] loop
     begin
       execute fn;
@@ -464,5 +522,24 @@ begin
 end $$;
 reset role;
 
+-- ---------------------------------------------------------------- deleting a student keeps cost rows
+do $$
+declare before numeric; n int;
+begin
+  before := public.cost_this_month();
+  delete from auth.users where id = 'aaaaaaaa-0000-4000-8000-00000000000b';
+  if exists (select 1 from public.students where id = 'aaaaaaaa-0000-4000-8000-00000000000b') then
+    raise exception 'FAIL 10.1: students row not removed with the auth user';
+  end if;
+  if public.cost_this_month() <> before then
+    raise exception 'FAIL 10.2: deleting a student changed cost_this_month (% → %)', before, public.cost_this_month();
+  end if;
+  select count(*) into n from public.messages where student_id is null and content = 'B 질문';
+  if n <> 1 then raise exception 'FAIL 10.3: B''s messages were not kept with student_id null'; end if;
+  select count(*) into n from public.flags where student_id is null and reason = 'rls test';
+  if n <> 1 then raise exception 'FAIL 10.4: B''s flags were not kept with student_id null'; end if;
+end $$;
+
 select 'ALL RLS CHECKS PASSED' as result;
+do $$ begin raise notice 'ALL RLS CHECKS PASSED'; end $$;
 rollback;
