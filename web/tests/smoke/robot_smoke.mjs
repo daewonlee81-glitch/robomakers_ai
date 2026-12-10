@@ -16,7 +16,8 @@ const server = http.createServer((q, r) => {
   r.end(fs.readFileSync(f));
 });
 await new Promise((ok) => server.listen(0, '127.0.0.1', ok));
-const CSP = "default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob: https://*.supabase.co; connect-src 'self' https://*.supabase.co; frame-ancestors 'none'; base-uri 'self'; form-action 'self'";
+import { readFileSync } from 'node:fs';
+const CSP = readFileSync(new URL('../../../netlify.toml', import.meta.url), 'utf8').match(/Content-Security-Policy = "([^"]+)"/)[1]; // real netlify CSP
 const STUB = fs.readFileSync(path.join(HERE, 'robot_stub_app.js'), 'utf8');
 const B = `http://127.0.0.1:${server.address().port}`;
 const b = await chromium.launch({ executablePath: '/usr/bin/google-chrome' });

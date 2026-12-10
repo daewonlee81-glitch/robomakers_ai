@@ -45,7 +45,7 @@ insert into auth.sessions (id, user_id) values
 
 -- the live project already has the real teacher (code TEACHER): move it aside inside this
 -- transaction so promote_teacher can give the test teacher that code (rolled back at the end)
-update public.students set code = 'TEACHER-' || left(id::text, 8) where code = 'TEACHER';
+update public.students set code = 'TEACHER-LIVE' where code = 'TEACHER';
 
 -- teacher via promote_teacher (as the dashboard SQL editor would run it)
 select public.promote_teacher('RLS-T@rls-test.invalid');
