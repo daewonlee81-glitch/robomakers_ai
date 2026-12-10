@@ -77,6 +77,22 @@ function critBlock(): string {
   return CRIT.map(([n, q, ids]) => `- ${n}: ${q} (관련 단계: ${ids.map((i) => STEP_GUIDE[i].name).join(', ')})`).join('\n');
 }
 
+/** The student-written part of the step (what inventUserMessage shows as the student's work). */
+export function inventStudentPart(stepId: StepId, data: InventionData): string {
+  if (stepId === 'search') return searchBlock(data);
+  if (stepId === 'sumDone') {
+    return [field(data, 'title'), field(data, 'sMotive'), field(data, 'idea'), `[선행 조사]\n${searchBlock(data)}`].join('\n\n');
+  }
+  if (stepId === 'done') {
+    return [
+      field(data, 'title'),
+      ...(['motive', 'purpose', 'origin', 'content', 'process', 'effect', 'refs'] as const).map((k) => field(data, k)),
+    ].join('\n\n');
+  }
+  if (stepId === 'info') return [field(data, 'title'), field(data, 'field'), field(data, 'grade')].join('\n');
+  return txt(data[stepId]);
+}
+
 export function inventUserMessage(stepId: StepId, data: InventionData): string {
   const g = STEP_GUIDE[stepId];
   const parts: string[] = [];
@@ -95,21 +111,14 @@ export function inventUserMessage(stepId: StepId, data: InventionData): string {
   if (stepId !== 'idea' && stepId !== 'sumDone' && stepId !== 'info') asCtx('idea');
   if (ctx.length) parts.push(`작품 맥락:\n${ctx.join('\n')}`);
 
+  const student = inventStudentPart(stepId, data);
   let work: string;
-  if (stepId === 'search') {
-    work = searchBlock(data);
-  } else if (stepId === 'sumDone') {
-    work = [field(data, 'title'), field(data, 'sMotive'), field(data, 'idea'), `[선행 조사]\n${searchBlock(data)}`].join('\n\n');
-  } else if (stepId === 'done') {
-    work = [
-      field(data, 'title'),
-      ...(['motive', 'purpose', 'origin', 'content', 'process', 'effect', 'refs'] as const).map((k) => field(data, k)),
-      `[심사 기준 점검]\n${critBlock()}`,
-    ].join('\n\n');
-  } else if (stepId === 'info') {
-    work = [field(data, 'title'), field(data, 'field'), field(data, 'grade')].join('\n');
+  if (stepId === 'done') {
+    work = `${student}\n\n[심사 기준 점검]\n${critBlock()}`;
+  } else if (stepId === 'search' || stepId === 'sumDone' || stepId === 'info') {
+    work = student;
   } else {
-    work = `[학생이 쓴 글]\n${txt(data[stepId])}`;
+    work = `[학생이 쓴 글]\n${student}`;
   }
   parts.push(work);
   parts.push('위 학생 글을 보고 시스템 지침의 순서(칭찬 → 빠진 점 → 질문)대로 코칭해 줘. 글을 대신 써 주지는 마.');
