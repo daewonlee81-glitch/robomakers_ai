@@ -46,7 +46,7 @@ await pg.route('**/functions/v1/admin', async (r) => {
       if (mode.createError) return J(200, body.rows.map((x) => ({ code: x.code, error: mode.createError })));
       if (mode.track) await pg.evaluate((rows) => window.__data.students.push(...rows.map((x) => ({ id: 'new-' + x.code, code: x.code, nickname: x.nickname, class_id: 'c1', grade_group: x.grade_group, role: 'student', active: true, consent_on: null, daily_limits: null }))), body.rows);
       return J(200, body.rows.map((x, i) => (i === 1 ? { code: x.code, error: 'exists' } : { code: x.code, pin: '00' + (1234 + i) })));
-    case 'set_consent': return mode.consent500 ? J(500, { error: 'server', message: 'x' }) : J(200, { ok: true });
+    case 'set_consent': if (mode.consentDelay) await new Promise((r) => setTimeout(r, mode.consentDelay)); return mode.consent500 ? J(500, { error: 'server', message: 'x' }) : J(200, { ok: true });
     case 'reset_pin': return J(200, { pin: '048213' });
     case 'update_settings': return mode.badSettings ? J(400, { error: 'bad_request', field: 'hours', message: '요청 내용이 올바르지 않아요.' }) : J(200, { settings: { ...body.patch, daily_limits: body.patch.daily_limits } });
     case 'purge_storage': mode.purges = (mode.purges ?? 0) + 1; return J(200, { students: mode.purges < 3 ? 20 : 4, removed: 5 });
@@ -106,6 +106,7 @@ await pg.click('#studentRows tr:first-child >> text=정지');
 await pg.waitForFunction(() => window.__t.queries.length > 0);
 ok(last().action === 'set_active' && last().active === false && last().student_id === 's1', 'set_active false');
 await pg.click('#studentRows tr:nth-child(2) >> button:text-is("해제")');
+await pg.waitForTimeout(200);
 ok(last().action === 'set_active' && last().active === true, 'set_active true');
 await pg.click('#studentRows tr:first-child >> text=동의일');
 await pg.fill('#consentInp', '2026-12-10');
@@ -246,6 +247,7 @@ mode.consent500 = true;
 await pg.click('#addSubmit');
 await pg.waitForSelector('#addResult:not([hidden])');
 await pg.waitForFunction(() => document.getElementById('addNote').textContent.includes('동의일을 저장하지 못했어요'));
+ok((await pg.textContent('#addNote')) === '동의일을 저장하지 못했어요. 학생 표의 동의일 버튼으로 다시 저장해 주세요', 'consent failure note exact text');
 ok((await pg.textContent('#addResult')).includes('001234'), 'consent failure: PIN still shown, notice shown');
 mode.consent500 = false;
 // consent unchecked
@@ -257,6 +259,19 @@ await pg.click('#addSubmit');
 await pg.waitForSelector('#addResult:not([hidden])');
 await pg.waitForTimeout(300);
 ok(count('set_consent') === sc1, 'consent unchecked: no set_consent');
+// race: next-student clicked while set_consent is in flight and failing
+mode.consent500 = true; mode.consentDelay = 400;
+await pg.click('#addNext');
+await pg.check('#addConsent');
+await pg.fill('#addNick', '경주');
+await pg.click('#addSubmit');
+await pg.waitForSelector('#addResult:not([hidden])');
+await pg.click('#addNext');
+await pg.uncheck('#addConsent');
+await pg.waitForSelector('#status.err');
+ok((await pg.textContent('#status')).includes('동의일을 저장하지 못했어요') && (await pg.textContent('#status')).includes('RM27'), 'race: consent failure reported via status after next-student');
+mode.consent500 = false; mode.consentDelay = 0;
+await pg.evaluate(() => { const e = document.getElementById('status'); e.classList.remove('err'); e.hidden = true; });
 mode.track = false;
 
 // 403

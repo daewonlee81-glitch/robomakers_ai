@@ -273,6 +273,7 @@ async function submitAdd(e) {
     if (f === 'addGrades') $('addGrades').firstElementChild?.focus(); else if (f) $(f).focus();
     return;
   }
+  const wantConsent = $('addConsent').checked;
   addBusy = true;
   $('addSubmit').disabled = true;
   const r = await api('create_students', { rows: [v] });
@@ -292,12 +293,15 @@ async function submitAdd(e) {
   $('addResult').hidden = false;
   addCodeEdited = false;
   await loadStudents(); // new id for the consent call, next code, table
-  if (!$('addConsent').checked) return;
+  if (!wantConsent) return;
   const created = students.find((s) => s.code === v.code);
   const saved = created ? await api('set_consent', { student_id: created.id, consent_on: kstDateString() }) : { ok: false };
-  if (seq !== addSeq) return;
+  const msg = '동의일을 저장하지 못했어요. 학생 표의 동의일 버튼으로 다시 저장해 주세요';
+  if (!saved.ok) {
+    if (seq === addSeq) $('addNote').textContent = msg;
+    else say(`${v.code}: ${msg}`, true);
+  }
   if (saved.ok) await loadStudents();
-  else $('addNote').textContent = '동의일을 저장하지 못했어요. 학생 표의 「동의일」에서 다시 저장해 주세요.';
 }
 $('addForm').addEventListener('submit', submitAdd);
 $('addCopy').addEventListener('click', async () => { if (addLast) $('addCopy').textContent = (await copyText(`${addLast.code}\t${addLast.pin}`)) ? '복사됨' : '복사하지 못했어요'; });
