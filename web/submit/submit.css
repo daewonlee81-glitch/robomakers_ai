@@ -1,0 +1,37 @@
+/* 작품 제출: styles.css 와 같은 팔레트(로고 파랑 + 모눈종이) */
+:root{color-scheme:light;--brand:#2E6ABF;--brand-ink:#1F4E99;--bg:#F5F8FD;--card:#FFFFFF;--ink:#1A2333;--muted:#5A6578;--line:#D9E3F2;--err:#D93A2F;--on-brand:#FFFFFF;--grid:#E6EEF9}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);background-image:linear-gradient(var(--grid) 1px,transparent 1px),linear-gradient(90deg,var(--grid) 1px,transparent 1px);background-size:24px 24px;color:var(--ink);font:16px/1.6 "Noto Sans KR",system-ui,sans-serif;overflow-x:clip;min-height:100vh}
+h1,h2{font-family:Jua,"Noto Sans KR",sans-serif;font-weight:400}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:3px solid var(--brand);outline-offset:2px}
+.top :focus-visible{outline-color:#fff}
+.top{background:var(--brand);color:var(--on-brand);padding:12px max(4vw,16px);display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.top .logo{box-sizing:border-box;height:40px;width:auto;flex:none;background:#fff;border-radius:10px;padding:3px}
+.top h1{margin:0;font-size:clamp(22px,3vw,30px);line-height:1.1;flex:1 1 240px}
+.top h1 small{display:block;font:500 13px/1.4 "Noto Sans KR",sans-serif;opacity:.85;margin-top:4px}
+.acts{display:flex;gap:8px;flex-wrap:wrap}
+.btn{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:8px 16px;border-radius:12px;border:2px solid var(--line);background:var(--card);color:var(--ink);font-weight:700;text-decoration:none}
+.btn.b{background:var(--brand);border-color:var(--brand);color:var(--on-brand)}
+.btn.danger{background:var(--err);border-color:var(--err);color:var(--on-brand)}
+.btn:disabled{opacity:.55;cursor:default}
+.top .btn{border-color:transparent}
+.top .btn.out{background:transparent;color:var(--on-brand);border-color:color-mix(in srgb,var(--on-brand) 60%,transparent)}
+main{max-width:760px;margin:0 auto;padding:clamp(16px,3vw,32px) max(4vw,16px);display:grid;gap:16px}
+.card{background:var(--card);border:2px solid var(--line);border-radius:20px;padding:clamp(16px,2.6vw,28px)}
+.card h2{margin:0 0 6px;font-size:clamp(22px,3vw,28px);color:var(--brand-ink)}
+.hint{margin:0 0 8px;color:var(--muted);font-size:14px}
+.note{margin:0;padding:12px 16px;border:2px solid var(--err);border-radius:14px;background:var(--card);color:var(--err);font-weight:700}
+label{display:block;font-weight:700;margin:12px 0 6px}
+input[type=text],input[type=file]{width:100%;min-height:48px;padding:10px 14px;border:2px solid var(--line);border-radius:12px;background:var(--bg)}
+.err{min-height:1.6em;margin:8px 0;color:var(--err);font-weight:700}
+#list{list-style:none;margin:0;padding:0;display:grid;gap:10px}
+#list li{display:flex;gap:10px 14px;align-items:center;flex-wrap:wrap;padding:12px 14px;border:2px solid var(--line);border-radius:14px;background:var(--bg)}
+#list .info{flex:1 1 220px}
+#list .nm{font-weight:700;overflow-wrap:anywhere}
+#list .memo{color:var(--ink);overflow-wrap:anywhere}
+#list .meta{color:var(--muted);font-size:14px}
+#list .sure{flex:1 1 100%;font-weight:700;color:var(--err)}
+.btns{display:flex;gap:8px;flex-wrap:wrap}

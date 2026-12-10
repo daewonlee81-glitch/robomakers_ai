@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="/assets/favicon.png">
+<title>작품 제출 · 로보메이커스</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Jua&family=Noto+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/submit/submit.css">
+</head>
+<body>
+<header class="top">
+  <img src="/assets/logo.png" alt="로보메이커스" class="logo" width="40" height="40">
+  <h1>작품 제출<small>내 작품 파일을 강사님께 올려요</small></h1>
+  <div class="acts">
+    <a class="btn" id="back" href="/">← 돌아가기</a>
+    <button type="button" class="btn out" id="logoutBtn">나가기</button>
+  </div>
+</header>
+<main>
+  <p class="note" id="consent" role="status" hidden></p>
+  <section class="card" aria-labelledby="upT">
+    <h2 id="upT">파일 올리기</h2>
+    <p class="hint">올릴 수 있는 파일: hwp, hwpx, pdf, docx, pptx, jpg, jpeg, png, py, ino, llsp3, sb3 · 한 파일 20MB까지 · 20개까지</p>
+    <form id="form">
+      <label for="file">파일 고르기</label>
+      <input type="file" id="file" accept=".hwp,.hwpx,.pdf,.docx,.pptx,.jpg,.jpeg,.png,.py,.ino,.llsp3,.sb3">
+      <label for="memo">메모 (하고 싶은 말, 100자까지)</label>
+      <input type="text" id="memo" maxlength="100" autocomplete="off">
+      <p class="err" id="err" role="alert"></p>
+      <button type="submit" class="btn b" id="uploadBtn">올리기</button>
+    </form>
+  </section>
+  <section class="card" aria-labelledby="listT">
+    <h2 id="listT">내가 올린 파일 <span id="count"></span></h2>
+    <p class="hint" id="empty" hidden>아직 올린 파일이 없어요</p>
+    <ul id="list"></ul>
+    <p class="err" id="listErr" role="alert"></p>
+  </section>
+</main>
+<script type="module" src="/submit/submit.js"></script>
+</body>
+</html>

@@ -68,7 +68,7 @@ export async function loadOwnStudent() {
   if (!session) return null;
   const { data, error } = await sb
     .from('students')
-    .select('id, code, nickname, grade_group, role, active')
+    .select('id, code, nickname, grade_group, role, active, consent_on')
     .eq('id', session.user.id)
     .maybeSingle();
   if (error || !data) return null;
