@@ -1,0 +1,82 @@
+/* VOICE clear tool for one teacher at a PC; same cobalt/yellow/coral language as the student pages
+   LAYOUT desktop-first tables, wraps on narrow screens; no inline styles (CSP) */
+:root{color-scheme:light dark;--bg:light-dark(#f7f9ff,#0f1530);--grid:light-dark(#dde5ff,#1b2550);--ink:light-dark(#141a33,#eef1ff);--soft:light-dark(#4b5370,#aab3d8);--card:light-dark(#fff,#18204a);--line:light-dark(#c9d3f5,#2c3a78);--blue:light-dark(#2346d8,#7d95ff);--blueink:light-dark(#fff,#0f1530);--sun:#ffcf33;--coral:light-dark(#e8443a,#ff7a70);--ok:light-dark(#1f8a4c,#6fdc9a)}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{min-height:100vh;background:var(--bg);background-image:linear-gradient(var(--grid) 1px,transparent 1px),linear-gradient(90deg,var(--grid) 1px,transparent 1px);background-size:24px 24px;color:var(--ink);font:16px/1.6 "Noto Sans KR",system-ui,sans-serif}
+h1,h2,h3{font-family:Jua,"Noto Sans KR",sans-serif;font-weight:400;margin:0}
+h2{font-size:26px;color:var(--blue)}
+h3{font-size:20px;margin-bottom:8px}
+h3 small{font:500 13px "Noto Sans KR",sans-serif;color:var(--soft)}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:3px solid var(--sun);outline-offset:2px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.top{background:var(--blue);color:var(--blueink);padding:12px max(3vw,16px);display:flex;align-items:center;gap:12px}
+.top h1{flex:1;font-size:clamp(22px,3vw,30px);line-height:1.1}
+.btn{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:8px 16px;border-radius:12px;border:2px solid var(--line);background:var(--card);font-weight:700;text-decoration:none;color:var(--ink)}
+.btn.p{background:var(--sun);border-color:#e0a800;color:#1a1400}
+.btn.b{background:var(--blue);border-color:var(--blue);color:var(--blueink)}
+.btn.d{border-color:var(--coral);color:var(--coral)}
+.btn.s{min-height:44px;padding:4px 10px;font-size:14px}
+.btn:disabled{opacity:.55;cursor:default}
+.top .btn.out{background:transparent;color:var(--blueink);border-color:color-mix(in srgb,var(--blueink) 60%,transparent)}
+.tabs{display:flex;gap:6px;flex-wrap:wrap;padding:12px max(3vw,16px) 0;max-width:1400px;margin:0 auto}
+.tab{min-height:44px;padding:8px 18px;border-radius:12px 12px 0 0;border:2px solid var(--line);border-bottom:0;background:var(--card);font-weight:700}
+.tab[aria-selected=true]{background:var(--blue);border-color:var(--blue);color:var(--blueink)}
+main{max-width:1400px;margin:0 auto;padding:0 max(3vw,16px) 40px}
+.panel{background:color-mix(in srgb,var(--card) 70%,transparent);border:2px solid var(--line);border-radius:0 16px 16px 16px;padding:16px;display:flex;flex-direction:column;gap:14px}
+.panel[hidden]{display:none}
+.status{margin:10px auto 0;max-width:1400px;padding:8px 16px;border-radius:10px;background:var(--sun);color:#1a1400;font-weight:700;width:calc(100% - 2*max(3vw,16px))}
+.status.err{background:var(--coral);color:#fff}
+.status[hidden]{display:none}
+.bar-row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.bar-row.end{justify-content:flex-end;margin-top:12px}
+.bar-row h2{flex:1 1 auto}
+.card{background:var(--card);border:2px solid var(--line);border-radius:16px;padding:16px;box-shadow:0 4px 0 var(--sun)}
+.card.warn{border-color:var(--coral)}
+.card[hidden],[hidden]{display:none!important}
+.hint{color:var(--soft);font-size:14px;margin:4px 0 8px}
+.alert{color:var(--coral);font-weight:700;margin:4px 0 8px}
+.empty{color:var(--soft)}
+.scroll{overflow-x:auto}
+.grid{border-collapse:collapse;width:100%;font-size:15px}
+.grid th,.grid td{border-bottom:1px solid var(--line);padding:6px 10px;text-align:left;vertical-align:middle}
+.grid th{background:var(--grid);white-space:nowrap}
+.grid td.num{text-align:right;font-variant-numeric:tabular-nums}
+.grid tr.off td{opacity:.6}
+.grid tr.bad td{background:color-mix(in srgb,var(--coral) 14%,transparent)}
+.acts{display:flex;gap:6px;flex-wrap:wrap}
+.pin{font:700 18px ui-monospace,Menlo,Consolas,monospace;letter-spacing:.08em}
+textarea,input,select{border:2px solid var(--line);border-radius:10px;background:var(--bg);padding:8px 10px;min-height:44px}
+textarea{width:100%;resize:vertical}
+input[type=number]{width:7em}
+label{font-weight:500}
+fieldset{border:2px solid var(--line);border-radius:12px;margin:0 0 12px;display:flex;gap:16px;flex-wrap:wrap;align-items:center}
+legend{font-weight:700;padding:0 6px}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+@media (max-width:900px){.two{grid-template-columns:1fr}}
+.big{font:400 32px Jua,sans-serif;margin:0}
+.meter{height:20px;border-radius:10px;background:var(--grid);border:2px solid var(--line);overflow:hidden;margin:8px 0}
+.fill{height:100%;background:var(--blue);width:0}
+.fill.warn{background:var(--sun)}
+.fill.over{background:var(--coral)}
+.list{list-style:none;margin:0 0 10px;padding:0;display:flex;flex-direction:column;gap:6px}
+.list li{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.list li .btn[aria-current=true]{border-color:var(--blue);background:var(--grid)}
+.step{border-top:1px solid var(--line);padding:8px 0}
+.step h4{margin:0;font-size:16px}
+.step p{margin:4px 0;white-space:pre-wrap;overflow-wrap:anywhere}
+.step .none{color:var(--soft)}
+.aifb{margin:4px 0 0;padding:8px 12px;border-left:4px solid var(--sun);background:var(--grid);border-radius:8px}
+.aifb b{display:block;font-size:13px;color:var(--soft)}
+.msgs{display:flex;flex-direction:column;gap:8px;max-height:60vh;overflow:auto}
+.m{padding:8px 12px;border-radius:12px;white-space:pre-wrap;overflow-wrap:anywhere}
+.m.user{background:var(--blue);color:var(--blueink);align-self:flex-end}
+.m.assistant{background:var(--grid);align-self:flex-start}
+.m.blocked{opacity:.5;font-style:italic}
+.m.blocked::before{content:"차단됨 · ";font-weight:700;color:var(--coral)}
+dialog{border:2px solid var(--blue);border-radius:16px;background:var(--card);color:var(--ink);padding:20px;max-width:min(92vw,480px);width:100%}
+dialog::backdrop{background:#0008}
+dialog label{display:block;margin:6px 0}
+@media (max-width:700px){.grid{font-size:14px}}

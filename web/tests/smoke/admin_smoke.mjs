@@ -1,0 +1,196 @@
+const { chromium } = await import(process.env.PLAYWRIGHT_MJS || '/opt/npm-tools/node_modules/playwright/index.mjs');
+import fs from 'node:fs';
+import http from 'node:http';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+// Run: node web/tests/smoke/admin_smoke.mjs  (needs playwright + google-chrome; see README.md)
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const WEB = path.resolve(HERE, '../..');
+const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css' };
+const server = http.createServer((q, r) => {
+  let u = decodeURIComponent(q.url.split('?')[0]);
+  if (u.endsWith('/')) u += 'index.html';
+  const f = path.join(WEB, u);
+  if (!f.startsWith(WEB) || !fs.existsSync(f)) { r.writeHead(404); r.end(); return; }
+  r.writeHead(200, { 'content-type': MIME[path.extname(f)] || 'application/octet-stream' });
+  r.end(fs.readFileSync(f));
+});
+await new Promise((ok) => server.listen(0, '127.0.0.1', ok));
+const CSP = "default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob: https://*.supabase.co; connect-src 'self' https://*.supabase.co; frame-ancestors 'none'; base-uri 'self'; form-action 'self'";
+const STUB = fs.readFileSync(path.join(HERE, 'admin_stub_app.js'), 'utf8');
+const B = `http://127.0.0.1:${server.address().port}`;
+const b = await chromium.launch({ executablePath: '/usr/bin/google-chrome' });
+const ctx = await b.newContext({ permissions: ['clipboard-read', 'clipboard-write'], viewport: { width: 1280, height: 900 } });
+const pg = await ctx.newPage();
+const errs = [];
+pg.on('console', (m) => { if ((m.type() === 'error' && !/Failed to load resource: the server responded with a status of (400|403)/.test(m.text())) || /Content Security Policy/.test(m.text())) errs.push(m.text()); });
+pg.on('pageerror', (e) => errs.push('pageerror ' + e.message));
+let dialogs = 0;
+pg.on('dialog', (d) => { dialogs++; d.dismiss(); });
+await pg.route('**/fonts.googleapis.com/**', (r) => r.fulfill({ status: 200, contentType: 'text/css', body: '' }));
+await pg.route(`${B}/app.js`, (r) => r.fulfill({ contentType: 'text/javascript', body: STUB }));
+await pg.route(`${B}/admin/`, async (r) => { const res = await r.fetch(); r.fulfill({ response: res, headers: { ...res.headers(), 'content-security-policy': CSP } }); });
+// stubbed admin function
+const sent = [];
+let mode = {};
+await pg.route('**/functions/v1/admin', async (r) => {
+  const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'POST, OPTIONS' };
+  if (r.request().method() === 'OPTIONS') return r.fulfill({ status: 204, headers: cors });
+  const body = r.request().postDataJSON();
+  sent.push({ body, auth: r.request().headers().authorization, apikey: r.request().headers().apikey });
+  const J = (status, o) => r.fulfill({ status, headers: cors, contentType: 'application/json', body: JSON.stringify(o) });
+  if (mode.forbidden) return J(403, { error: 'forbidden', message: '강사만 쓸 수 있어요.' });
+  switch (body.action) {
+    case 'create_students': return J(200, body.rows.map((x, i) => (i === 1 ? { code: x.code, error: 'exists' } : { code: x.code, pin: '00' + (1234 + i) })));
+    case 'reset_pin': return J(200, { pin: '048213' });
+    case 'update_settings': return mode.badSettings ? J(400, { error: 'bad_request', field: 'hours', message: '요청 내용이 올바르지 않아요.' }) : J(200, { settings: { ...body.patch, daily_limits: body.patch.daily_limits } });
+    case 'purge_storage': mode.purges = (mode.purges ?? 0) + 1; return J(200, { students: mode.purges < 3 ? 20 : 4, removed: 5 });
+    default: return J(200, { ok: true });
+  }
+});
+const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) process.exitCode = 1; };
+const last = () => sent.at(-1)?.body;
+
+await pg.goto(`${B}/admin/`);
+await pg.waitForSelector('#studentRows tr td:nth-child(2)');
+ok((await pg.textContent('h1')) === '로보메이커스 AI · 강사', 'header title');
+ok((await pg.$$('#studentRows tr')).length === 2, 'two students listed');
+ok((await pg.textContent('#studentRows tr:first-child')).includes('<img'), 'nickname shown as text');
+ok((await pg.evaluate(() => window.__xss)) === undefined, 'no XSS from nickname');
+let t = (await pg.textContent('#studentRows tr:first-child')).replace(/\s+/g, ' ');
+ok(t.includes('월요일 A반') && t.includes('초등') && t.includes('활성') && t.includes('없음') && t.includes('기본값'), 'row 1 fields');
+const nums = await pg.$$eval('#studentRows tr:first-child td.num', (e) => e.map((x) => x.textContent));
+ok(nums.join() === '1,0,1', 'today usage 발명1 질문0 코드1 (' + nums + ')');
+const nums2 = await pg.$$eval('#studentRows tr:nth-child(2) td.num', (e) => e.map((x) => x.textContent));
+ok(nums2.join() === '0,0,0', 'blocked / old messages not counted');
+t = await pg.textContent('#studentRows tr:nth-child(2)');
+ok(t.includes('정지') && t.includes('2026-12-01') && t.includes('1 / 2 / 3'), 'row 2 suspended, consent, limits');
+
+// bulk add
+await pg.click('#bulkToggle');
+await pg.fill('#bulkText', '코드\t별명\t반\t학년군\nrm27-10\t하나\tB반\t초등\nrm27-11\t둘\tB반\t중등\nbad\tx\t\t대학');
+await pg.click('#bulkPreview');
+ok(await pg.isDisabled('#bulkCreate'), 'create disabled with invalid row');
+ok((await pg.textContent('#bulkPreviewBox')).includes('학년군은'), 'validation message shown');
+await pg.fill('#bulkText', 'rm27-10\t하나\tB반\t초등\nrm27-11,둘,B반,middle');
+await pg.click('#bulkPreview');
+ok(!(await pg.isDisabled('#bulkCreate')), 'create enabled when valid');
+await pg.click('#bulkCreate');
+await pg.waitForSelector('#pinResults:not([hidden])');
+ok(last().action === 'create_students' && last().rows.length === 2 && last().rows[0].code === 'RM27-10' && last().rows[1].grade_group === 'middle', 'create_students body');
+ok(sent.at(-1).auth === 'Bearer tok' && !!sent.at(-1).apikey, 'bearer + apikey headers');
+t = await pg.textContent('#pinTable');
+ok(t.includes('001234') && t.includes('이미 있는 코드'), 'PIN table shows pin and error');
+ok((await pg.textContent('#pinResults')).includes('한 번만'), 'one-time PIN warning');
+await pg.click('#pinCopy');
+ok((await pg.evaluate(() => navigator.clipboard.readText())) === '코드\tPIN\nRM27-10\t001234\nRM27-11\t(만들지 못함: 이미 있는 코드예요)', 'tab-separated copy');
+await pg.click('#pinClose');
+ok(await pg.isHidden('#pinResults'), 'PIN box closes');
+ok((await pg.inputValue('#bulkText')) === '', 'pasted text cleared');
+
+// row actions
+await pg.click('#studentRows tr:first-child >> text=PIN 초기화');
+ok(await pg.isVisible('#dlg'), 'confirm is an in-page dialog');
+await pg.click('#dlgOk');
+await pg.waitForFunction(() => document.getElementById('dlgTitle').textContent === 'PIN 초기화 완료');
+ok((await pg.textContent('#newPin')) === '048213', 'new PIN shown once');
+await pg.click('#dlgOk');
+await pg.click('#studentRows tr:first-child >> text=정지');
+await pg.waitForFunction(() => window.__t.queries.length > 0);
+ok(last().action === 'set_active' && last().active === false && last().student_id === 's1', 'set_active false');
+await pg.click('#studentRows tr:nth-child(2) >> button:text-is("해제")');
+ok(last().action === 'set_active' && last().active === true, 'set_active true');
+await pg.click('#studentRows tr:first-child >> text=동의일');
+await pg.fill('#consentInp', '2026-12-10');
+await pg.click('#dlgOk');
+await pg.waitForFunction(() => true);
+await pg.waitForTimeout(200);
+ok(last().action === 'set_consent' && last().consent_on === '2026-12-10', 'set_consent');
+await pg.click('#studentRows tr:first-child >> button:text-is("한도")');
+await pg.fill('#dlgBody input >> nth=0', '5');
+await pg.click('#dlgOk');
+ok((await pg.textContent('#dlgErr')).includes('세 칸'), 'partial limits rejected in dialog');
+await pg.fill('#dlgBody input >> nth=1', '6'); await pg.fill('#dlgBody input >> nth=2', '7');
+await pg.click('#dlgOk'); await pg.waitForTimeout(200);
+ok(last().action === 'set_limits' && JSON.stringify(last().daily_limits) === '{"invent":5,"robot_chat":6,"robot_code":7}', 'set_limits 3 numbers');
+await pg.click('#studentRows tr:nth-child(2) >> button:text-is("한도")');
+for (const i of [0, 1, 2]) await pg.fill(`#dlgBody input >> nth=${i}`, '');
+await pg.click('#dlgOk'); await pg.waitForTimeout(200);
+ok(last().action === 'set_limits' && last().daily_limits === null, 'set_limits default null');
+await pg.click('#studentRows tr:first-child >> button:text-is("삭제")');
+await pg.click('#dlgCancel');
+ok(!sent.some((s) => s.body.action === 'delete_student'), 'cancelled delete sends nothing');
+await pg.click('#studentRows tr:first-child >> button:text-is("삭제")');
+await pg.click('#dlgOk'); await pg.waitForTimeout(200);
+ok(last().action === 'delete_student' && last().student_id === 's1', 'delete after confirm');
+ok(dialogs === 0, 'no window.confirm/alert');
+
+// chats
+await pg.click('#tab-chats');
+await pg.selectOption('#chatStudent', 's1');
+await pg.waitForSelector('#inventBox .step');
+t = await pg.textContent('#inventBox');
+ok(t.includes('<b>화분</b>') && t.includes('AI 피드백') && t.includes('<i>좋아요</i>') && t.includes('<script>'), 'invention read-only as text with AI 피드백');
+ok((await pg.evaluate(() => window.__xss)) === undefined, 'no XSS from invention');
+await pg.click('#convList button');
+await pg.waitForSelector('.m');
+ok((await pg.$$('.m')).length === 2 && (await pg.$$('.m.blocked')).length === 1, 'only user/assistant, blocked marked');
+const bl = await pg.$eval('.m.blocked', (e) => getComputedStyle(e, '::before').content);
+ok(bl.includes('차단됨'), 'blocked label');
+
+// cost
+await pg.click('#tab-cost');
+await pg.waitForFunction(() => document.getElementById('costTotal').textContent !== '—');
+t = await pg.textContent('#costTotal');
+ok(t.includes('$3.60') && t.includes('약 5,040원') && t.includes('$4.00'), 'cost total + KRW + budget (' + t + ')');
+ok(await pg.$eval('#meterFill', (e) => e.style.width) === '90%', 'meter width via CSSOM');
+ok(await pg.$eval('#meterFill', (e) => e.classList.contains('warn')), 'warn level');
+t = await pg.textContent('#costFeatures');
+ok(t.includes('검사(내부)') && t.includes('발명 노트'), 'internal rows by feature');
+ok((await pg.textContent('#costStudents')).includes('RM27-01'), 'per-student table');
+t = await pg.textContent('#costMonths');
+ok(t.includes('2020년 3월') && t.includes('2020년 2월') && t.includes('$2.00'), 'past months incl. archive');
+
+// flags
+await pg.click('#tab-flags');
+await pg.waitForSelector('#flagRows tr td:nth-child(2)');
+t = await pg.textContent('#flagRows');
+ok(t.includes('<u>욕설</u>') && t.includes('RM27-01') && t.includes('입력') && t.includes('답변'), 'flags as text');
+await pg.click('#flagRows button');
+await pg.waitForTimeout(200);
+ok(last().action === 'review_flag' && last().flag_id === 7, 'review_flag');
+
+// settings
+await pg.click('#tab-settings');
+await pg.waitForFunction(() => document.getElementById('sHaiku').value !== '');
+ok((await pg.inputValue('#sHaiku')) === 'claude-haiku-5-5' && (await pg.inputValue('#sCode')) === '15', 'settings read');
+await pg.fill('#sStart', '23'); await pg.fill('#sEnd', '7');
+await pg.click('#settingsSave');
+ok((await pg.textContent('#settingsErr')).includes('시작이 끝보다'), 'client validation text');
+await pg.fill('#sStart', '8'); await pg.fill('#sEnd', '22'); await pg.fill('#sBudget', '50');
+await pg.click('#settingsSave'); await pg.waitForTimeout(200);
+ok(last().action === 'update_settings' && last().patch.monthly_budget_usd === 50 && last().patch.hours.start === 8 && last().patch.models.haiku === 'claude-haiku-5-5', 'update_settings patch');
+ok(await pg.isHidden('#settingsErr'), 'no error after save');
+mode.badSettings = true;
+await pg.click('#settingsSave'); await pg.waitForSelector('#settingsErr:not([hidden])');
+ok((await pg.textContent('#settingsErr')) === '요청 내용이 올바르지 않아요.', 'server error text shown');
+await pg.fill('#classList input', '2027-06-30');
+await pg.click('#classList button'); await pg.waitForTimeout(200);
+ok(last().action === 'set_class_end' && last().class_id === 'c1' && last().project_end_date === '2027-06-30', 'set_class_end');
+await pg.click('#purgeBtn');
+await pg.waitForFunction(() => document.getElementById('purgeOut').textContent.startsWith('끝났어요'));
+ok(sent.filter((s) => s.body.action === 'purge_storage').length === 3, 'purge repeated while full batches');
+ok((await pg.textContent('#purgeOut')).includes('44명'), 'purge totals (' + (await pg.textContent('#purgeOut')) + ')');
+
+// 403
+mode.forbidden = true;
+await pg.click('#tab-students');
+await pg.click('#studentRows tr:first-child button:text-is("정지")');
+await pg.waitForSelector('#status.err');
+ok((await pg.textContent('#status')) === '강사 계정으로 로그인해 주세요', '403 message');
+await pg.route(`${B}/`, (r) => r.fulfill({ contentType: 'text/html', body: '<title>login</title>' }));
+await pg.click('#logoutBtn');
+await pg.waitForURL(`${B}/`);
+ok(true, '나가기 signs out and goes to login');
+ok(errs.length === 0, 'no console / CSP errors ' + errs.join(' | '));
+await b.close(); server.close();

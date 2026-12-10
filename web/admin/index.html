@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>로보메이커스 AI · 강사</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Jua&family=Noto+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/admin/admin.css">
+</head>
+<body>
+<header class="top">
+  <h1>로보메이커스 AI · 강사</h1>
+  <button type="button" class="btn out" id="logoutBtn">나가기</button>
+</header>
+<nav class="tabs" role="tablist" aria-label="강사 메뉴">
+  <button type="button" role="tab" class="tab" id="tab-students" aria-controls="panel-students" aria-selected="true" data-tab="students">학생</button>
+  <button type="button" role="tab" class="tab" id="tab-chats" aria-controls="panel-chats" aria-selected="false" tabindex="-1" data-tab="chats">대화</button>
+  <button type="button" role="tab" class="tab" id="tab-cost" aria-controls="panel-cost" aria-selected="false" tabindex="-1" data-tab="cost">비용</button>
+  <button type="button" role="tab" class="tab" id="tab-flags" aria-controls="panel-flags" aria-selected="false" tabindex="-1" data-tab="flags">차단 기록</button>
+  <button type="button" role="tab" class="tab" id="tab-settings" aria-controls="panel-settings" aria-selected="false" tabindex="-1" data-tab="settings">설정</button>
+</nav>
+<p class="status" id="status" role="status" hidden></p>
+<main>
+  <section role="tabpanel" id="panel-students" aria-labelledby="tab-students" class="panel">
+    <div class="bar-row">
+      <h2>학생</h2>
+      <button type="button" class="btn b" id="bulkToggle" aria-expanded="false" aria-controls="bulk">일괄 추가</button>
+      <button type="button" class="btn" id="studentsReload">새로고침</button>
+    </div>
+    <div class="card" id="bulk" hidden>
+      <h3>일괄 추가</h3>
+      <p class="hint">스프레드시트에서 <b>코드 · 별명 · 반 · 학년군</b> 순서로 복사해 붙여 넣어요. (탭 또는 쉼표, 한 번에 60명까지) 학년군은 초등/중등/고등.</p>
+      <label class="sr" for="bulkText">붙여 넣을 학생 목록</label>
+      <textarea id="bulkText" rows="6" placeholder="RM27-01&#9;바나나&#9;월요일 A반&#9;초등"></textarea>
+      <div class="bar-row">
+        <button type="button" class="btn" id="bulkPreview">미리보기</button>
+        <button type="button" class="btn p" id="bulkCreate" disabled>만들기</button>
+      </div>
+      <div id="bulkPreviewBox" class="scroll"></div>
+    </div>
+    <div class="card warn" id="pinResults" hidden>
+      <h3>만들어진 비밀번호(PIN)</h3>
+      <p class="alert">PIN은 지금 한 번만 보여요. 닫으면 다시 볼 수 없어요. 꼭 복사하거나 적어 두세요. (잊으면 「PIN 초기화」로 새로 만들 수 있어요.)</p>
+      <div class="scroll" id="pinTable"></div>
+      <div class="bar-row">
+        <button type="button" class="btn b" id="pinCopy">표 복사</button>
+        <button type="button" class="btn" id="pinClose">복사했어요, 닫기</button>
+      </div>
+    </div>
+    <div class="scroll"><table id="studentTable" class="grid">
+      <thead><tr><th>코드</th><th>별명</th><th>반</th><th>학년군</th><th>활성</th><th>동의일</th><th>한도</th><th>오늘 발명</th><th>오늘 질문</th><th>오늘 코드</th><th>관리</th></tr></thead>
+      <tbody id="studentRows"><tr><td colspan="11" class="empty">불러오고 있어요…</td></tr></tbody>
+    </table></div>
+  </section>
+
+  <section role="tabpanel" id="panel-chats" aria-labelledby="tab-chats" class="panel" hidden>
+    <div class="bar-row">
+      <h2>대화</h2>
+      <label for="chatStudent">학생</label>
+      <select id="chatStudent"><option value="">학생을 골라요</option></select>
+    </div>
+    <div class="two">
+      <div class="card"><h3>가장 최근 발명 노트 <small>(읽기 전용)</small></h3><div id="inventBox" class="empty">학생을 고르면 보여요.</div></div>
+      <div class="card"><h3>로봇 대화</h3><ul id="convList" class="list"></ul><div id="convMsgs" class="msgs" aria-live="polite"></div></div>
+    </div>
+  </section>
+
+  <section role="tabpanel" id="panel-cost" aria-labelledby="tab-cost" class="panel" hidden>
+    <div class="bar-row"><h2>비용</h2><button type="button" class="btn" id="costReload">새로고침</button></div>
+    <div class="card">
+      <h3>이번 달 (한국 시간 기준)</h3>
+      <p class="big" id="costTotal">—</p>
+      <div class="meter" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-label="이번 달 예산 사용률" id="meter"><div class="fill" id="meterFill"></div></div>
+      <p class="hint" id="costNote"></p>
+    </div>
+    <div class="two">
+      <div class="card"><h3>학생별 (이번 달)</h3><div class="scroll"><table class="grid" id="costStudents"></table></div></div>
+      <div class="card"><h3>기능별 (이번 달)</h3><div class="scroll"><table class="grid" id="costFeatures"></table></div></div>
+    </div>
+    <div class="card"><h3>지난 달</h3><div class="scroll"><table class="grid" id="costMonths"></table></div></div>
+  </section>
+
+  <section role="tabpanel" id="panel-flags" aria-labelledby="tab-flags" class="panel" hidden>
+    <div class="bar-row"><h2>차단 기록</h2><button type="button" class="btn" id="flagsReload">새로고침</button></div>
+    <div class="scroll"><table class="grid" id="flagTable">
+      <thead><tr><th>시간</th><th>학생</th><th>방향</th><th>이유</th><th>확인</th></tr></thead>
+      <tbody id="flagRows"></tbody>
+    </table></div>
+  </section>
+
+  <section role="tabpanel" id="panel-settings" aria-labelledby="tab-settings" class="panel" hidden>
+    <h2>설정</h2>
+    <form class="card" id="settingsForm" novalidate>
+      <fieldset><legend>학생별 하루 한도 (기본값)</legend>
+        <label>발명 노트 <input type="number" min="0" step="1" id="sInvent"></label>
+        <label>로봇 질문 <input type="number" min="0" step="1" id="sChat"></label>
+        <label>로봇 코드 <input type="number" min="0" step="1" id="sCode"></label>
+      </fieldset>
+      <fieldset><legend>이용 시간 (한국 시간, 시)</legend>
+        <label>시작 <input type="number" min="0" max="23" step="1" id="sStart"></label>
+        <label>끝 <input type="number" min="1" max="24" step="1" id="sEnd"></label>
+      </fieldset>
+      <fieldset><legend>예산과 입력 길이</legend>
+        <label>월 예산(USD) <input type="number" min="0" step="0.01" id="sBudget"></label>
+        <label>입력 글자 수 상한 <input type="number" min="1000" max="50000" step="1" id="sMax"></label>
+      </fieldset>
+      <fieldset><legend>모델 ID</legend>
+        <label>Haiku <input type="text" id="sHaiku" maxlength="100" autocomplete="off"></label>
+        <label>Sonnet <input type="text" id="sSonnet" maxlength="100" autocomplete="off"></label>
+      </fieldset>
+      <p class="alert" id="settingsErr" role="alert" hidden></p>
+      <button type="submit" class="btn p" id="settingsSave">저장</button>
+    </form>
+    <div class="card"><h3>반별 프로젝트 종료일</h3>
+      <p class="hint">종료일 6개월 뒤 학생 기록이 자동으로 지워져요. 비우고 저장하면 종료일이 없어져요.</p>
+      <ul class="list" id="classList"></ul>
+    </div>
+    <div class="card"><h3>보관 기간</h3>
+      <p class="hint">학생을 지우거나 보관 기간이 지난 학생의 그림 파일을 정리해요. (보관 기간 자동 정리가 켜진 뒤에 일이 있어요.)</p>
+      <button type="button" class="btn" id="purgeBtn">보관 기간 지난 그림 정리</button>
+      <span class="hint" id="purgeOut" role="status"></span>
+    </div>
+  </section>
+</main>
+<dialog id="dlg" aria-labelledby="dlgTitle">
+  <form method="dialog" id="dlgForm">
+    <h3 id="dlgTitle"></h3>
+    <div id="dlgBody"></div>
+    <p class="alert" id="dlgErr" role="alert" hidden></p>
+    <div class="bar-row end">
+      <button type="button" class="btn" id="dlgCancel">취소</button>
+      <button type="submit" class="btn b" id="dlgOk">확인</button>
+    </div>
+  </form>
+</dialog>
+<script type="module" src="/admin/admin.js"></script>
+</body>
+</html>
