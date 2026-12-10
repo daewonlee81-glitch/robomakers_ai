@@ -82,6 +82,11 @@ begin
      or not has_function_privilege('authenticated', 'public.can_submit()', 'execute') then
     raise exception 'FAIL 0.6: can_submit() must be executable by authenticated only';
   end if;
+  if has_function_privilege('anon', 'public.submission_object_count()', 'execute')
+     or has_function_privilege('service_role', 'public.submission_object_count()', 'execute')
+     or not has_function_privilege('authenticated', 'public.submission_object_count()', 'execute') then
+    raise exception 'FAIL 0.6a: submission_object_count() must be executable by authenticated only';
+  end if;
   -- no update policy anywhere for submissions (no overwrite / move)
   select count(*) into n from pg_policies
    where (schemaname = 'public' and tablename = 'submissions' and cmd in ('UPDATE', 'ALL'))
@@ -109,7 +114,19 @@ begin
     ('0.17 path ext mismatch',  P || 'c1.pdf', 'a.png', 'png', 1, ''),
     ('0.18 other student path', 'f0000000-0000-4000-8000-00000000000b/11111111-0000-4000-8000-0000000000c1.pdf', 'a.pdf', 'pdf', 1, ''),
     ('0.19 not a uuid name',    'f0000000-0000-4000-8000-00000000000c/report.pdf', 'a.pdf', 'pdf', 1, ''),
-    ('0.20 sub folder',         'f0000000-0000-4000-8000-00000000000c/x/11111111-0000-4000-8000-0000000000c1.pdf', 'a.pdf', 'pdf', 1, '')
+    ('0.20 sub folder',         'f0000000-0000-4000-8000-00000000000c/x/11111111-0000-4000-8000-0000000000c1.pdf', 'a.pdf', 'pdf', 1, ''),
+    -- file name must end in the row's ext and be safe to save as-is
+    ('0.23 name .exe, ext pdf', P || 'c1.pdf', '숙제.exe', 'pdf', 1, ''),
+    ('0.24 name .jpeg, ext jpg', P || 'c1.jpg', 'a.jpeg', 'jpg', 1, ''),
+    ('0.25 name without ext',   P || 'c1.pdf', 'pdf', 'pdf', 1, ''),
+    ('0.26 U+202E (RLO)',       P || 'c1.pdf', '숙제' || chr(8238) || 'fdp.exe.pdf', 'pdf', 1, ''),
+    ('0.27 U+2066 (LRI)',       P || 'c1.pdf', 'a' || chr(8294) || 'b.pdf', 'pdf', 1, ''),
+    ('0.28 U+200F (RLM)',       P || 'c1.pdf', 'a' || chr(8207) || 'b.pdf', 'pdf', 1, ''),
+    ('0.29 slash',              P || 'c1.pdf', '../a/b.pdf', 'pdf', 1, ''),
+    ('0.30 backslash',          P || 'c1.pdf', 'a\b.pdf', 'pdf', 1, ''),
+    ('0.31 newline',            P || 'c1.pdf', 'a' || chr(10) || 'b.pdf', 'pdf', 1, ''),
+    ('0.32 NUL-like C1 U+0085', P || 'c1.pdf', 'a' || chr(133) || 'b.pdf', 'pdf', 1, ''),
+    ('0.33 DEL',                P || 'c1.pdf', 'a' || chr(127) || 'b.pdf', 'pdf', 1, '')
   ) as v(label, path, file_name, ext, size_bytes, memo)
   loop
     st := null;
@@ -129,8 +146,13 @@ begin
   insert into public.submissions (student_id, path, file_name, ext, size_bytes)
   select C, P || (10 + i) || '.' || e, 'f.' || e, e, 0
   from unnest(array['hwp','hwpx','pdf','docx','pptx','jpg','jpeg','png','py','ino','llsp3','sb3']) with ordinality as t(e, i);
-  if (select count(*) from public.submissions where student_id = C) <> 13 then
-    raise exception 'FAIL 0.21: boundary / allowed-ext rows not all accepted';
+  -- upper-case ext in the name is fine (ext column is its lower case); Korean, spaces, ()
+  insert into public.submissions (student_id, path, file_name, ext, size_bytes) values
+    (C, P || 'c2.pdf', 'a.PDF', 'pdf', 1),
+    (C, P || 'c3.hwp', '발명 설명서(최종).hwp', 'hwp', 1),
+    (C, P || 'c4.jpeg', '사진 1.JPEG', 'jpeg', 1);
+  if (select count(*) from public.submissions where student_id = C) <> 16 then
+    raise exception 'FAIL 0.21: boundary / allowed-ext / safe-name rows not all accepted';
   end if;
 
   st := null;
@@ -456,6 +478,43 @@ begin
   if n <> 1 then raise exception 'FAIL 4.10: teacher could not delete B''s row (% rows)', n; end if;
 end $$;
 reset role;
+
+-- ---------------------------------------------------------------- 4b. object cap: at most 21 objects per folder
+-- (21 so the page's 21st upload still reaches 'too_many' on the table insert). B has 1 object
+-- (b2.sb3) and 1 row; one upload per statement, as the Storage API does.
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"f0000000-0000-4000-8000-00000000000b","role":"authenticated","session_id":"f5555555-0000-4000-8000-00000000000b"}', true);
+select set_config('storage.allow_delete_query', 'true', true);
+do $$
+declare n int; st text;
+  PB constant text := 'f0000000-0000-4000-8000-00000000000b/';
+begin
+  n := public.submission_object_count();
+  if n <> 1 then raise exception 'FAIL 4b.1: submission_object_count() = % for B, expected 1', n; end if;
+  for i in 2..21 loop
+    insert into storage.objects (bucket_id, name)
+    values ('submissions', PB || '44444444-0000-4000-8000-0000000000' || lpad(i::text, 2, '0') || '.png');
+  end loop;
+  n := public.submission_object_count();
+  if n <> 21 then raise exception 'FAIL 4b.2: B has % objects, expected 21 (21st allowed)', n; end if;
+  st := null;
+  begin
+    insert into storage.objects (bucket_id, name) values ('submissions', PB || '44444444-0000-4000-8000-000000000022.png');
+  exception when others then st := sqlstate;
+  end;
+  if st is distinct from '42501' then raise exception 'FAIL 4b.3: 22nd object uploaded (→ %)', coalesce(st, 'success'); end if;
+  -- deleting one frees a slot
+  delete from storage.objects where bucket_id = 'submissions' and name = PB || '44444444-0000-4000-8000-000000000021.png';
+  insert into storage.objects (bucket_id, name) values ('submissions', PB || '44444444-0000-4000-8000-000000000022.png');
+end $$;
+reset role;
+-- the cap counts only the caller's own folder (I's object and others do not count for A/B)
+do $$
+begin
+  if (select count(*) from storage.objects where bucket_id = 'submissions' and name like 'f0000000-0000-4000-8000-00000000000b/%') <> 21 then
+    raise exception 'FAIL 4b.4: B does not have exactly 21 objects';
+  end if;
+end $$;
 
 -- ---------------------------------------------------------------- 5. revoked session (PIN reset) → refused (Review Focus 2)
 select public.revoke_sessions('f0000000-0000-4000-8000-00000000000a');

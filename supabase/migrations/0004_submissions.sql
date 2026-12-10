@@ -1,13 +1,14 @@
 -- robomakers-ai: student submissions box (작품 제출).
 --  1. Private bucket `submissions` (20 MB a file, any mime type). Path <student_id>/<uuid>.<ext>.
---  2. public.submissions: one row per file (original name, ext, size, memo). The page uploads the
+--  2. public.submissions: one row per file (original name, ext, size, memo); the name must end
+--     in the row's ext and hold no control / bidi characters or slashes. The page uploads the
 --     object first, then inserts the row; when the insert fails it removes the object again.
 --  3. can_submit(): active student (live session, see 0003) with a guardian consent date.
 --  4. At most 20 rows per student: an AFTER INSERT trigger raises 'too_many' (P0001).
 --  5. RLS: a student reads / inserts / deletes only own rows (insert needs can_submit());
 --     the teacher reads and deletes every row. Nobody updates.
 --  6. Storage policies for `submissions`: a student uploads only <own id>/<uuid>.<allowed ext>
---     (can_submit()), reads / deletes only the own folder while active; the teacher reads and
+--     (can_submit(), fewer than 21 objects in the folder: submission_object_count()), reads / deletes only the own folder while active; the teacher reads and
 --     deletes everything. No update policy (no overwrite, no move).
 --  7. purge_expired() also deletes the submissions rows of expired students and queues a
 --     student whose submissions/<id>/ files remain (purge_storage removes them; SQL must not
@@ -30,6 +31,7 @@ create table public.submissions (
   file_name text not null check (char_length(file_name) between 1 and 200),
   ext text not null
     check (ext in ('hwp', 'hwpx', 'pdf', 'docx', 'pptx', 'jpg', 'jpeg', 'png', 'py', 'ino', 'llsp3', 'sb3')),
+  -- client-reported, for display only; the bucket's file_size_limit is the real cap
   size_bytes integer not null check (size_bytes between 0 and 20971520),
   memo text not null default '' check (char_length(memo) <= 100),
   created_at timestamptz not null default now(),
@@ -38,6 +40,12 @@ create table public.submissions (
     path ~ '^[0-9a-f-]{36}/[0-9a-f-]{36}\.[a-z0-9]+$'
     and split_part(path, '/', 1) = student_id::text
     and path = split_part(path, '.', 1) || '.' || ext
+  ),
+  -- the name is downloaded as-is (download: file_name): it must end in this row's ext (any case),
+  -- and carry no control characters, bidi marks / overrides / isolates, '/' or '\'
+  constraint submissions_file_name_safe_check check (
+    lower(right(file_name, char_length(ext) + 1)) = '.' || ext
+    and file_name !~ '[[:cntrl:]\u0001-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069/\\]'
   )
 );
 create index submissions_student_created_idx on public.submissions (student_id, created_at desc);
@@ -68,6 +76,25 @@ $$;
 
 revoke all on function public.can_submit() from public, anon, service_role;
 grant execute on function public.can_submit() to authenticated;
+
+-- Number of objects in the caller's own submissions folder. Caps uploads that never get a
+-- row (direct Storage API calls, a page that died between upload and insert): the storage
+-- insert policy allows up to 21 objects, so the page's 21st upload still reaches 'too_many'
+-- on the table insert and then removes the object. Counted once per statement; the Storage
+-- API uploads one object per request.
+create function public.submission_object_count()
+returns int
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select count(*)::int from storage.objects o
+  where o.bucket_id = 'submissions' and o.name like (select auth.uid())::text || '/%';
+$$;
+
+revoke all on function public.submission_object_count() from public, anon, service_role;
+grant execute on function public.submission_object_count() to authenticated;
 
 -- ============================================================ 4. 20 files per student
 
@@ -138,6 +165,7 @@ create policy submissions_objects_insert on storage.objects
     and (storage.foldername(name))[1] = (select auth.uid())::text
     and name ~ '^[0-9a-f-]{36}/[0-9a-f-]{36}\.(hwp|hwpx|pdf|docx|pptx|jpg|jpeg|png|py|ino|llsp3|sb3)$'
     and (select public.can_submit())
+    and (select public.submission_object_count()) < 21
   );
 
 create policy submissions_objects_delete on storage.objects
