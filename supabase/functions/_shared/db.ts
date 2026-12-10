@@ -64,9 +64,15 @@ export interface Db {
   messagesFrom(conversationId: string, offset: number): Promise<HistMsg[]>;
   updateConversationSummary(id: string, summary: string, summarizedUpto: number): Promise<void>;
   insertMessage(row: MessageInsert): Promise<number>;
+  /** messages.blocked = true (a counted request that must not count after all). */
+  markBlocked(messageId: number): Promise<void>;
+  /** Delete a conversation (only used for one created by a request that produced nothing). */
+  deleteConversation(id: string): Promise<void>;
   insertFlag(row: FlagInsert): Promise<void>;
   /** Sets settings.budget_alert_sent_month = month unless it already is; true when this call set it. */
   claimBudgetAlert(month: string): Promise<boolean>;
+  /** Undo claimBudgetAlert(month) (alert could not be sent): back to `prev` if it is still `month`. */
+  releaseBudgetAlert(month: string, prev: string | null): Promise<void>;
 }
 
 function check<T>(r: { data: T; error: { message: string } | null }, what: string): T {
@@ -172,6 +178,12 @@ export function createSupabaseDb(url: string, serviceKey: string): Db {
       const r = await sb.from('messages').insert(row).select('id').single();
       return Number((check(r, 'insertMessage') as { id: number }).id);
     },
+    async markBlocked(messageId) {
+      check(await sb.from('messages').update({ blocked: true }).eq('id', messageId), 'markBlocked');
+    },
+    async deleteConversation(id) {
+      check(await sb.from('conversations').delete().eq('id', id), 'deleteConversation');
+    },
     async insertFlag(row) {
       check(await sb.from('flags').insert(row), 'insertFlag');
     },
@@ -188,6 +200,17 @@ export function createSupabaseDb(url: string, serviceKey: string): Db {
         : q.is('value->>budget_alert_sent_month', null); // ->> is SQL NULL for JSON null and missing
       const r = await q.select('id');
       return (check(r, 'claimBudgetAlert') as unknown[]).length > 0;
+    },
+    async releaseBudgetAlert(month, prev) {
+      const cur = check(await sb.from('settings').select('value').eq('id', 1).maybeSingle(), 'readSettings') as
+        | { value: Record<string, unknown> }
+        | null;
+      if (!cur || cur.value?.budget_alert_sent_month !== month) return;
+      check(
+        await sb.from('settings').update({ value: { ...cur.value, budget_alert_sent_month: prev } })
+          .eq('id', 1).eq('value->>budget_alert_sent_month', month),
+        'releaseBudgetAlert',
+      );
     },
   };
 }

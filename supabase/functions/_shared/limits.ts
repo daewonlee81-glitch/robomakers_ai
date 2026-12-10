@@ -15,6 +15,16 @@ const DEFAULT_MODEL: Record<GateFeature, 'haiku' | 'sonnet'> = {
   robot_code: 'sonnet',
 };
 
+/** Effective daily limit: a numeric per-student override wins, anything else falls back to settings. */
+export function effectiveLimit(
+  feature: GateFeature,
+  settings: Settings,
+  studentLimits?: Partial<Settings['daily_limits']> | null,
+): number {
+  const own = studentLimits?.[feature];
+  return typeof own === 'number' && Number.isFinite(own) ? own : settings.daily_limits[feature];
+}
+
 export function gate(args: {
   now: Date;
   feature: GateFeature;
@@ -22,7 +32,7 @@ export function gate(args: {
   monthCost: number;
   inputChars: number;
   settings: Settings;
-  studentLimits?: Partial<Settings['daily_limits']>;
+  studentLimits?: Partial<Settings['daily_limits']> | null;
 }): Gate {
   const { now, feature, usedToday, monthCost, inputChars, settings, studentLimits } = args;
 
@@ -49,7 +59,7 @@ export function gate(args: {
     if (feature === 'invent') model = 'haiku';
   }
 
-  const limit = studentLimits?.[feature] ?? settings.daily_limits[feature];
+  const limit = effectiveLimit(feature, settings, studentLimits);
   if (usedToday >= limit) {
     return { ok: false, code: 'daily_limit', message: DAILY_LIMIT_MESSAGE[feature] };
   }

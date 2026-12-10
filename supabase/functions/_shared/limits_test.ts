@@ -43,3 +43,14 @@ Deno.test('gate default models and boundaries', () => {
   assertEquals(gate({ ...base, feature: 'robot_code', usedToday: 15 }).ok, false);
   assertEquals(gate({ ...base, feature: 'robot_code', usedToday: 14 }).ok, true);
 });
+Deno.test('effectiveLimit: numeric override only', async () => {
+  const { effectiveLimit } = await import('./limits.ts');
+  const s = DEFAULT_SETTINGS;
+  assertEquals(effectiveLimit('robot_code', s, { robot_code: 0 }), 0);
+  assertEquals(effectiveLimit('robot_code', s, { robot_code: '0' } as unknown as { robot_code: number }), 15);
+  assertEquals(effectiveLimit('invent', s, null), 30);
+  const now = new Date('2027-02-01T05:00:00Z');
+  const g = gate({ now, feature: 'robot_chat', usedToday: 5, monthCost: 0, inputChars: 1, settings: s,
+    studentLimits: { robot_chat: 'x' } as unknown as { robot_chat: number } });
+  assertEquals(g.ok, true);
+});

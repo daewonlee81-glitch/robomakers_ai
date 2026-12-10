@@ -105,6 +105,19 @@ class FakeDb implements Db {
     this.messages.push({ ...row, id, created_at: this.now() });
     return Promise.resolve(id);
   }
+  markBlocked(id: number) {
+    this.messages.find((m) => m.id === id)!.blocked = true;
+    return Promise.resolve();
+  }
+  deleteConversation(id: string) {
+    this.conversations.delete(id);
+    for (const m of this.messages) if (m.conversation_id === id) m.conversation_id = null;
+    return Promise.resolve();
+  }
+  releaseBudgetAlert(month: string, prev: string | null) {
+    if (this.settings.budget_alert_sent_month === month) this.settings.budget_alert_sent_month = prev;
+    return Promise.resolve();
+  }
   insertFlag(row: FlagInsert) {
     this.flags.push(row);
     return Promise.resolve();
@@ -127,6 +140,7 @@ function setup(opts: {
   streamThrows?: boolean;
   moderation?: (text: string) => { flag: boolean; reason: string } | 'throw';
   summary?: string;
+  notifyOk?: boolean;
 } = {}) {
   let now = NOW;
   const db = new FakeDb(() => now);
@@ -143,7 +157,7 @@ function setup(opts: {
     },
     notify: (t) => {
       notes.push(t);
-      return Promise.resolve();
+      return Promise.resolve(opts.notifyOk ?? true);
     },
     moderate: (text, _model) => {
       modCalls.push(text);
@@ -422,8 +436,12 @@ Deno.test('Anthropic HTTP error before any text → 502 JSON, nothing counted', 
   assertEquals(j.error, 'server');
   assertEquals(j.message, '잠시 문제가 생겼어요. 다시 해 볼까요?');
   await t.drain();
-  assertEquals(t.db.rows('user').length, 0);
+  const user = t.db.rows('user');
+  assertEquals(user.length, 1); // counted up front (R12) ...
+  assertEquals(user[0].blocked, true); // ... then released so it does not count
+  assertEquals(await t.db.usageToday(STUDENT_ID, 'robot_chat'), 0);
   assertEquals(t.db.rows('assistant').length, 0);
+  assertEquals(t.db.conversations.size, 0); // the empty new conversation is removed
 });
 
 Deno.test('stream ended with no text (aborted upstream) → 502 JSON but usage recorded', async () => {
@@ -674,4 +692,228 @@ Deno.test('flagged input + DB error → 500, never sent to Claude', async () => 
   assertEquals((await res.json()).error, 'server');
   await t.drain();
   assertEquals(t.streamCalls.length, 0);
+});
+
+// ---------------------------------------------------------------- fix round 1
+
+Deno.test('invent: huge idea is clipped in the prompt; student content sent stays under the cap', async () => {
+  const t = setup();
+  t.db.inventions.set(INVENTION_ID, {
+    student_id: STUDENT_ID,
+    data: { title: '문고리', idea: 'x'.repeat(30_000), motive: '택배를 들고 문을 잡기 힘들었다' },
+    ai: {},
+    updated_at: 'U',
+  });
+  const res = await t.handler(post({ feature: 'invent', inventionId: INVENTION_ID, stepId: 'motive' }));
+  assertEquals(res.status, 200);
+  await events(res);
+  await t.drain();
+  const sent = t.streamCalls[0].messages[0].content;
+  const xs = [...sent].filter((c) => c === 'x').length;
+  assertEquals(xs, 2000);
+  assert(xs + '택배를 들고 문을 잡기 힘들었다'.length <= 12_000);
+  // moderation saw the context too
+  assertStringIncludes(t.modCalls[0], 'x'.repeat(2000));
+  assertStringIncludes(t.modCalls[0], '택배를');
+});
+
+Deno.test('invent: step text + clipped context over 12,000 → too_long', async () => {
+  const t = setup();
+  t.db.inventions.set(INVENTION_ID, {
+    student_id: STUDENT_ID,
+    data: { idea: 'x'.repeat(30_000), motive: 'm'.repeat(11_000) },
+    ai: {},
+    updated_at: 'U',
+  });
+  const res = await t.handler(post({ feature: 'invent', inventionId: INVENTION_ID, stepId: 'motive' }));
+  assertEquals(res.status, 429);
+  assertEquals((await res.json()).error, 'too_long');
+  assertEquals(t.streamCalls.length, 0);
+  assertEquals(t.modCalls.length, 0);
+});
+
+Deno.test('invent: flagged text in the idea (context) → blocked', async () => {
+  const t = setup({ moderation: (s) => s.includes('나쁜') ? { flag: true, reason: '폭력' } : { flag: false, reason: '' } });
+  t.db.inventions.set(INVENTION_ID, {
+    student_id: STUDENT_ID,
+    data: { idea: '나쁜 아이디어', motive: '평범한 동기' },
+    ai: {},
+    updated_at: 'U',
+  });
+  const res = await t.handler(post({ feature: 'invent', inventionId: INVENTION_ID, stepId: 'motive' }));
+  assertEquals(res.status, 422);
+  await res.body?.cancel();
+  await t.drain();
+  assertEquals(t.streamCalls.length, 0);
+  assertEquals(t.db.flags[0].direction, 'input');
+});
+
+Deno.test('invent: malformed stored data (prior not an array, data not an object) → 200', async () => {
+  const t = setup();
+  t.db.inventions.set(INVENTION_ID, { student_id: STUDENT_ID, data: { prior: 'oops', kw: 3 }, ai: {}, updated_at: 'U' });
+  const a = await t.handler(post({ feature: 'invent', inventionId: INVENTION_ID, stepId: 'search' }));
+  assertEquals(a.status, 200);
+  await events(a);
+  t.db.inventions.get(INVENTION_ID)!.data = ['not', 'object'] as unknown as Record<string, unknown>;
+  const b = await t.handler(post({ feature: 'invent', inventionId: INVENTION_ID, stepId: 'motive' }));
+  assertEquals(b.status, 200);
+  await events(b);
+  await t.drain();
+});
+
+Deno.test('R12: the counted user row exists before streaming, so a parallel request hits the limit', async () => {
+  const t = setup();
+  t.db.students.get(STUDENT_ID)!.daily_limits = { robot_chat: 2 };
+  await t.db.insertMessage({ student_id: STUDENT_ID, feature: 'robot_chat', role: 'user', content: '이전' });
+  let release!: () => void;
+  const hold = new Promise<void>((r) => (release = r));
+  let started!: () => void;
+  const streaming = new Promise<void>((r) => (started = r));
+  t.deps.streamMessage = async (o) => {
+    started();
+    await hold;
+    o.onText('답');
+    return { text: '답', usage: USAGE, stopped: 'end' as const };
+  };
+  const h = createHandler(t.deps);
+  const first = h(post({ feature: 'robot_chat', text: '첫 번째' }));
+  await streaming; // request 1 is now waiting on Claude
+  const second = await h(post({ feature: 'robot_chat', text: '두 번째' }));
+  assertEquals(second.status, 429);
+  assertEquals((await second.json()).error, 'daily_limit');
+  release();
+  const r1 = await first;
+  assertEquals(r1.status, 200);
+  const evs = await events(r1);
+  await t.drain();
+  assertEquals(evs.at(-1).type, 'done');
+  assertEquals(evs.at(-1).remaining.robot_chat, 0);
+  assertEquals(t.db.rows('user').filter((m) => !m.blocked).length, 2);
+});
+
+Deno.test('assistant row insert is retried once', async () => {
+  const t = setup();
+  const orig = t.db.insertMessage.bind(t.db);
+  let failed = false;
+  t.db.insertMessage = (row) => {
+    if (row.role === 'assistant' && !failed) {
+      failed = true;
+      return Promise.reject(new Error('blip'));
+    }
+    return orig(row);
+  };
+  const res = await t.handler(post({ feature: 'robot_chat', text: '안녕' }));
+  const evs = await events(res);
+  await t.drain();
+  assertEquals(t.db.rows('assistant').length, 1);
+  assertEquals(evs.at(-1).type, 'done');
+});
+
+Deno.test('history sent to Claude is capped at 24,000 chars (oldest dropped)', async () => {
+  const t = setup();
+  const cid = await t.db.createConversation(STUDENT_ID, '긴 대화');
+  t.db.conversations.get(cid)!.summary = '요약'.repeat(500);
+  for (let i = 0; i < 10; i++) {
+    await t.db.insertMessage({
+      student_id: STUDENT_ID,
+      feature: 'robot_code',
+      role: i % 2 ? 'assistant' : 'user',
+      content: `${i}`.repeat(5000),
+      conversation_id: cid,
+    });
+  }
+  const res = await t.handler(post({ feature: 'robot_code', conversationId: cid, text: '마지막 질문' }));
+  await events(res);
+  await t.drain();
+  const sent = t.streamCalls[0].messages;
+  const total = sent.reduce((n, m) => n + m.content.length, 0);
+  assert(total <= 24_000, `total ${total}`);
+  assertEquals(sent[0].role, 'user');
+  assertStringIncludes(sent[0].content, '지난 대화 요약');
+  assertEquals(sent.at(-1)!.content, '마지막 질문');
+  assertStringIncludes(sent.at(-2)!.content, '9'); // newest kept
+});
+
+Deno.test('summary transcript is capped (last 40 messages, 30,000 chars)', async () => {
+  const t = setup();
+  const cid = await t.db.createConversation(STUDENT_ID, '이전');
+  for (let i = 0; i < 60; i++) {
+    await t.db.insertMessage({
+      student_id: STUDENT_ID,
+      feature: 'robot_chat',
+      role: i % 2 ? 'assistant' : 'user',
+      content: `#${i}#` + 'a'.repeat(1400),
+      conversation_id: cid,
+    });
+  }
+  const res = await t.handler(post({ feature: 'robot_chat', conversationId: cid, text: '질문' }));
+  await events(res);
+  await t.drain();
+  assertEquals(t.callCalls.length, 1);
+  const content = t.callCalls[0].messages[0].content;
+  assert(content.length <= 31_000, `len ${content.length}`);
+  assert(!content.includes('#0#'));
+  assertStringIncludes(content, '질문');
+  assertEquals(t.db.conversations.get(cid)!.summarized_upto, 62);
+});
+
+Deno.test('non-numeric per-student limit is ignored (settings limit used)', async () => {
+  const t = setup();
+  t.db.students.get(STUDENT_ID)!.daily_limits = { robot_code: '0' } as unknown as { robot_code: number };
+  const res = await t.handler(post({ feature: 'robot_code', text: '코드' }));
+  assertEquals(res.status, 200);
+  const evs = await events(res);
+  await t.drain();
+  assertEquals(evs.at(-1).remaining.robot_code, 14);
+});
+
+Deno.test('budget alert: failed notify releases the claim so a later request retries', async () => {
+  const t = setup({ notifyOk: false });
+  t.db.baseCost = 35;
+  t.db.settings.budget_alert_sent_month = '2026-11';
+  const a = await t.handler(post({ feature: 'robot_chat', text: '질문 1' }));
+  await events(a);
+  await t.drain();
+  assertEquals(t.db.settings.budget_alert_sent_month, '2026-11');
+  const b = await t.handler(post({ feature: 'robot_chat', text: '질문 2' }));
+  await events(b);
+  await t.drain();
+  assertEquals(t.notes.filter((n) => n.includes('80%')).length, 2);
+});
+
+Deno.test('no first text within the timeout → upstream aborted, 502, request not counted', async () => {
+  const t = setup();
+  let aborted = false;
+  t.deps.firstTextTimeoutMs = 20;
+  t.deps.streamMessage = (o) =>
+    new Promise((resolve) => {
+      o.signal!.addEventListener('abort', () => {
+        aborted = true;
+        resolve({ text: '', usage: { input_tokens: 0, output_tokens: 0 }, stopped: 'aborted' });
+      });
+    });
+  const res = await createHandler(t.deps)(post({ feature: 'robot_chat', text: '안녕' }));
+  assertEquals(res.status, 502);
+  await res.body?.cancel();
+  await t.drain();
+  assert(aborted);
+  assertEquals(await t.db.usageToday(STUDENT_ID, 'robot_chat'), 0);
+  assertEquals(t.db.conversations.size, 0);
+});
+
+Deno.test('text arriving before the timeout is not aborted', async () => {
+  const t = setup({ answer: ['a', 'b', 'c'] });
+  t.deps.firstTextTimeoutMs = 1;
+  let signal: AbortSignal | undefined;
+  const inner = t.deps.streamMessage;
+  t.deps.streamMessage = (o) => {
+    signal = o.signal;
+    o.onText('');
+    return inner(o);
+  };
+  const res = await createHandler(t.deps)(post({ feature: 'robot_chat', text: '안녕' }));
+  const evs = await events(res);
+  await t.drain();
+  assertEquals(evs.at(-1).type, 'done');
+  assertEquals(signal!.aborted, false);
 });

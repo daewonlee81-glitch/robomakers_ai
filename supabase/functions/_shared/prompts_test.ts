@@ -50,3 +50,18 @@ Deno.test('user message never carries personal fields', () => {
   const m = inventUserMessage('info', d);
   for (const s of ['김하늘', '로보초', '박선생']) assertEquals(m.includes(s), false);
 });
+Deno.test('context title/idea are clipped; inventContextPart matches what is sent', async () => {
+  const { inventContextPart, CONTEXT_MAX } = await import('./prompts.ts');
+  const d = { title: 't'.repeat(500), idea: 'x'.repeat(30_000), motive: '동기' } as InventionData;
+  const m = inventUserMessage('motive', d);
+  assertEquals([...m].filter((c) => c === 'x').length, CONTEXT_MAX.idea);
+  assertEquals([...m].filter((c) => c === 't').length, CONTEXT_MAX.title);
+  assertStringIncludes(m, inventContextPart('motive', d));
+  assertEquals(inventContextPart('info', d), '');
+});
+Deno.test('malformed prior does not throw', () => {
+  const m = inventUserMessage('search', { prior: 'oops', kw: 'k' } as unknown as InventionData);
+  assertStringIncludes(m, '(아직 비어 있음)');
+  const m2 = inventUserMessage('search', { prior: [null, 3, { name: '자동 화분' }] } as unknown as InventionData);
+  assertStringIncludes(m2, '자동 화분');
+});

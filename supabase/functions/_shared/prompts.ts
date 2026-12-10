@@ -61,8 +61,19 @@ const LABEL: Record<string, string> = {
   content: '구조와 원리', process: '제작 과정', effect: '기대 효과', refs: '참고 자료',
 };
 
+// Context fields repeated in every step's message are clipped so a huge title/idea can't bypass the length gate.
+export const CONTEXT_MAX = { title: 200, idea: 2000 } as const;
+const clip = (s: string, n: number): string => {
+  const cs = [...s];
+  return cs.length > n ? `${cs.slice(0, n).join('')}…` : s;
+};
+
 function searchBlock(d: InventionData): string {
-  const rows = (d.prior ?? []).filter((p) => p.name || p.diff || p.no);
+  // stored data is student-controlled: tolerate a non-array `prior` or non-object rows
+  const prior: unknown[] = Array.isArray(d.prior) ? d.prior : [];
+  const rows = prior
+    .filter((p): p is InventionData['prior'][number] => !!p && typeof p === 'object')
+    .filter((p) => p.name || p.diff || p.no);
   const list = rows.length
     ? rows.map((p, i) => `${i + 1}. ${txt(p.name)}${p.no ? ` (특허 번호 ${p.no})` : ''} — 내 아이디어와 다른 점: ${txt(p.diff)}`).join('\n')
     : EMPTY;
@@ -93,6 +104,18 @@ export function inventStudentPart(stepId: StepId, data: InventionData): string {
   return txt(data[stepId]);
 }
 
+/** Student-written context (title, idea) shown with a step, clipped to CONTEXT_MAX. '' when none. */
+export function inventContextPart(stepId: StepId, data: InventionData): string {
+  const ctx: string[] = [];
+  const asCtx = (k: 'title' | 'idea') => {
+    const v = typeof data[k] === 'string' ? data[k].trim() : '';
+    if (v) ctx.push(`${LABEL[k]}: ${clip(v, CONTEXT_MAX[k])}`);
+  };
+  if (stepId !== 'info') asCtx('title');
+  if (stepId !== 'idea' && stepId !== 'sumDone' && stepId !== 'info') asCtx('idea');
+  return ctx.join('\n');
+}
+
 export function inventUserMessage(stepId: StepId, data: InventionData): string {
   const g = STEP_GUIDE[stepId];
   const parts: string[] = [];
@@ -102,14 +125,8 @@ export function inventUserMessage(stepId: StepId, data: InventionData): string {
   parts.push(g.min ? `권장 분량: ${g.min}자 이상` : '권장 분량: 정해져 있지 않음');
   if (g.learn?.length) parts.push(`수상작 원칙:\n${g.learn.map((l) => `- ${l}`).join('\n')}`);
 
-  const ctx: string[] = [];
-  const asCtx = (k: 'title' | 'idea') => {
-    const v = typeof data[k] === 'string' ? data[k].trim() : '';
-    if (v) ctx.push(`${LABEL[k]}: ${v}`);
-  };
-  if (stepId !== 'info') asCtx('title');
-  if (stepId !== 'idea' && stepId !== 'sumDone' && stepId !== 'info') asCtx('idea');
-  if (ctx.length) parts.push(`작품 맥락:\n${ctx.join('\n')}`);
+  const ctx = inventContextPart(stepId, data);
+  if (ctx) parts.push(`작품 맥락:\n${ctx}`);
 
   const student = inventStudentPart(stepId, data);
   let work: string;
