@@ -10,12 +10,12 @@ function show(which) {
 }
 
 function route(s) {
-  if (s.role === 'teacher') return void (location.href = '/admin/');
   if (s.grade_group === 'elem') return void (location.href = '/invent/');
   show('menu-card');
 }
 
 function afterLogin(s) {
+  if (s.role === 'teacher') return void (location.href = '/admin/');
   const key = `rm-rules-ok-${s.id}`;
   if (localStorage.getItem(key)) return route(s);
   show('rules-card');
@@ -27,7 +27,10 @@ function afterLogin(s) {
 
 async function enter() {
   const s = await loadOwnStudent();
-  if (!s) return false;
+  if (!s) {
+    await logout();
+    return false;
+  }
   if (!s.active) {
     await logout();
     show('login-card');

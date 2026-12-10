@@ -1,6 +1,7 @@
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } from './config.js';
 import { parseSSE } from './sse.js';
+import { consumeChat } from './stream.js';
 
 export { parseSSE };
 
@@ -8,7 +9,6 @@ export const sb = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
 
 const EMAIL_DOMAIN = 'students.robomakers.co.kr';
 const LOGIN_FAIL = '학생 코드나 비밀번호가 맞지 않아요';
-const CUT_OFF = '답변이 끊겼어요. 다시 해 볼까요?';
 
 export function normalizeCode(code) {
   return String(code ?? '').trim().toUpperCase();
@@ -44,60 +44,35 @@ export async function loadOwnStudent() {
 
 export async function requireStudent() {
   const row = await loadOwnStudent();
-  if (!row) {
-    location.href = '/';
+  const away = (to) => {
+    location.href = to;
     return new Promise(() => {}); // page is navigating away
+  };
+  if (!row) return away('/');
+  if (row.active === false) {
+    await logout();
+    return away('/');
   }
-  if (row.role === 'teacher' && !location.pathname.startsWith('/admin/')) {
-    location.href = '/admin/';
-    return new Promise(() => {});
-  }
+  const inAdmin = location.pathname.startsWith('/admin/');
+  if (row.role === 'teacher' && !inAdmin) return away('/admin/');
+  if (row.role !== 'teacher' && inAdmin) return away('/');
   return row;
 }
 
 export async function chatStream(body, onDelta) {
   const { data: { session } } = await sb.auth.getSession();
-  if (!session) return { error: { code: 'no_session', message: LOGIN_FAIL } };
-  let res;
-  try {
-    res = await fetch(`${SUPABASE_URL}/functions/v1/chat`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${session.access_token}`,
-        apikey: SUPABASE_PUBLISHABLE_KEY,
-      },
-      body: JSON.stringify(body),
-    });
-  } catch {
-    return { error: { code: 'network', message: CUT_OFF } };
-  }
-  if (!res.ok) {
-    try {
-      const j = await res.json();
-      return { error: { code: j.error ?? 'error', message: j.message ?? '' } };
-    } catch {
-      return { error: { code: 'error', message: '' } };
-    }
-  }
-  try {
-    const reader = res.body.getReader();
-    const dec = new TextDecoder();
-    let carry = '';
-    for (;;) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      const r = parseSSE(dec.decode(value, { stream: true }), carry);
-      carry = r.carry;
-      for (const ev of r.events) {
-        if (ev.type === 'delta') onDelta(ev.text);
-        else if (ev.type === 'done') return { done: ev };
-      }
-    }
-  } catch {
-    /* fall through to cut-off */
-  }
-  return { error: { code: 'network', message: CUT_OFF } };
+  if (!session) return { error: { code: 'auth', message: '다시 로그인해 주세요.' } };
+  return consumeChat(
+    (u, o) => fetch(u, o),
+    `${SUPABASE_URL}/functions/v1/chat`,
+    {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${session.access_token}`,
+      apikey: SUPABASE_PUBLISHABLE_KEY,
+    },
+    body,
+    onDelta,
+  );
 }
 
 export function aiBanner(el) {
