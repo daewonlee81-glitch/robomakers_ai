@@ -402,6 +402,7 @@ export function createHandler(deps: HandlerDeps): (req: Request) => Promise<Resp
         }
         send({
           type: 'done',
+          model,
           messageId: String(assistantId),
           conversationId: conv?.id ?? null,
           ...(remaining ? { remaining } : {}),

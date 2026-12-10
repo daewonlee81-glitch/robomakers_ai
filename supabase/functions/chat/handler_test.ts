@@ -237,6 +237,7 @@ Deno.test('robot_chat streams deltas then done, records user+assistant with cost
   assertEquals(asst[0].model, 'claude-haiku-5-5');
   assertEquals(asst[0].output_tokens, 40);
   assert((asst[0].cost_usd ?? 0) > 0);
+  assertEquals(done.model, 'claude-haiku-5-5');
   assertEquals(done.messageId, String(asst[0].id));
   assertEquals(done.conversationId, asst[0].conversation_id);
   assertEquals(done.remaining, { invent: 30, robot_chat: 59, robot_code: 15 });
@@ -339,8 +340,9 @@ Deno.test('budget used up → robot_code 429 budget_exceeded, invent drops to ha
   assertEquals((await res.json()).error, 'budget_exceeded');
   t.db.inventions.set(INVENTION_ID, { student_id: STUDENT_ID, data: { motive: '불편했다' }, ai: {}, updated_at: 'X' });
   const inv = await t.handler(post({ feature: 'invent', inventionId: INVENTION_ID, stepId: 'motive' }));
-  await events(inv);
+  const invEvs = await events(inv);
   await t.drain();
+  assertEquals(invEvs.at(-1).model, 'claude-haiku-5-5');
   assertEquals(t.streamCalls[0].model, 'claude-haiku-5-5');
   assertEquals(t.db.rows('assistant')[0].model, 'claude-haiku-5-5');
 });
