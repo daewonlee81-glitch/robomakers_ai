@@ -13,9 +13,7 @@ h1,h2,h3,.jua{font-family:Jua,"Noto Sans KR",sans-serif;font-weight:400;letter-s
 button,input,select,textarea{font:inherit;color:inherit}
 button{cursor:pointer}
 :focus-visible{outline:3px solid var(--sun);outline-offset:2px}
-/* AI 안내 띠 (app.js aiBanner) — 공용 styles.css 와 같은 모양 */
-.ai-banner{position:fixed;top:0;left:0;right:0;z-index:100;height:var(--banner);padding:6px 12px;text-align:center;font-weight:700;font-size:.95rem;color:#1a2140;background:var(--sun);border-bottom:2px solid #2346d8}
-body:has(.ai-banner){padding-top:var(--banner)}
+/* AI 안내 띠 모양은 /banner.css. 여기서는 띠 높이(--banner)만큼 고정 요소를 내림 */
 .top{background:var(--blue);color:var(--blueink);padding:14px max(4vw,16px);display:flex;align-items:center;gap:14px;flex-wrap:wrap}
 .top h1{margin:0;font-size:clamp(24px,3.2vw,34px);line-height:1.05;flex:1 1 260px}
 .top h1 small{display:block;font:500 14px/1.4 "Noto Sans KR",sans-serif;opacity:.85;margin-top:4px}

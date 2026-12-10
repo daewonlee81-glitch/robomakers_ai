@@ -173,3 +173,105 @@ test('remainingText and meterPct', () => {
   assert.equal(meterPct(st, s), 100);
   assert.equal(meterPct(st, STEPS.find((x) => x.id === 'refs')), 100);
 });
+
+// ---- save queue (createSaveQueue) ----
+import { createSaveQueue } from '../invent/model.js';
+
+const noTimers = { set: () => 1, clear: () => {} }; // timers never fire; tests call flush()/settle()
+function deferred() { let resolve; const p = new Promise((r) => { resolve = r; }); return { p, resolve }; }
+function makeQueue(rpc, extra = {}) {
+  const calls = [];
+  const q = createSaveQueue({
+    rpc: (args) => { calls.push(args); return rpc(args, calls.length); },
+    payload: (at) => ({ p_id: 'w1', p_expected: at }),
+    timers: noTimers,
+    ...extra,
+  });
+  return { q, calls };
+}
+
+test('queue: first save sends p_expected null, then the returned updated_at', async () => {
+  let n = 0;
+  const { q, calls } = makeQueue(async () => ({ data: `t${++n}`, error: null }));
+  q.mark(); await q.flush();
+  q.mark(); await q.flush();
+  assert.deepEqual(calls.map((c) => c.p_expected), [null, 't1']);
+  assert.equal(q.lastAt, 't2');
+  assert.equal(q.unsaved, false);
+});
+
+test('queue: conflict stops further saves', async () => {
+  let conflicts = 0;
+  const { q, calls } = makeQueue(async () => ({ data: null, error: { message: 'conflict' } }), { onConflict: () => conflicts++ });
+  q.mark(); await q.flush();
+  assert.equal(q.stopReason, 'conflict');
+  assert.equal(conflicts, 1);
+  assert.equal(q.unsaved, false, 'no edits after the conflict yet');
+  assert.equal(q.mark(), false, 'mark refuses while stopped');
+  await q.flush();
+  assert.equal(calls.length, 1, 'no second rpc');
+  assert.equal(q.unsaved, true, 'edit after cancelling counts as unsaved');
+  assert.equal(await q.settle(), false);
+});
+
+test('queue: an edit during an in-flight save is sent with the new updated_at', async () => {
+  const first = deferred();
+  const { q, calls } = makeQueue((args, i) => (i === 1 ? first.p : Promise.resolve({ data: 't2', error: null })));
+  q.mark();
+  const f1 = q.flush();
+  await Promise.resolve();
+  assert.equal(calls.length, 1);
+  q.mark(); // student keeps typing while the first save is in flight
+  const f2 = q.flush();
+  first.resolve({ data: 't1', error: null });
+  await Promise.all([f1, f2]);
+  assert.deepEqual(calls.map((c) => c.p_expected), [null, 't1']);
+  assert.equal(q.lastAt, 't2');
+  assert.equal(q.dirty, false);
+});
+
+test('queue: a failed flush makes the new-work guard return false, success makes it true', async () => {
+  let fail = true;
+  const errs = [];
+  const { q } = makeQueue(async () => (fail ? { data: null, error: { message: 'Failed to fetch' } } : { data: 't1', error: null }), { onError: (e) => errs.push(e) });
+  q.mark();
+  assert.equal(await q.settle(), false);
+  assert.equal(q.dirty, true, 'still dirty for retry');
+  assert.equal(q.stopReason, null, 'network error is not a conflict');
+  assert.equal(errs.length, 1);
+  fail = false;
+  assert.equal(await q.settle(), true);
+  assert.equal(q.lastAt, 't1');
+});
+
+test('queue: a thrown rpc error is treated like a network failure', async () => {
+  const { q } = makeQueue(async () => { throw new Error('offline'); });
+  q.mark();
+  assert.equal(await q.settle(), false);
+  assert.equal(q.dirty, true);
+});
+
+test('queue: reset ignores a stale response from the previous work', async () => {
+  const d = deferred();
+  const { q } = makeQueue(() => d.p);
+  q.mark();
+  const f = q.flush();
+  await Promise.resolve();
+  q.reset(null); // 새 작품 시작
+  d.resolve({ data: 'old', error: { message: 'conflict' } });
+  await f;
+  assert.equal(q.lastAt, null);
+  assert.equal(q.stopReason, null);
+  q.reset('t9');
+  assert.equal(q.lastAt, 't9');
+});
+
+test('queue: load stop blocks saving; guard passes only if nothing was edited', async () => {
+  const { q, calls } = makeQueue(async () => ({ data: 't', error: null }));
+  q.stop('load');
+  assert.equal(await q.settle(), true);
+  q.mark();
+  await q.flush();
+  assert.equal(calls.length, 0);
+  assert.equal(await q.settle(), false);
+});

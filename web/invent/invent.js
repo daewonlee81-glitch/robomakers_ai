@@ -1,24 +1,21 @@
 import { sb, requireStudent, chatStream, aiBanner, logout } from '../app.js';
 import {
   FIELDS, STEPS, WIN, LEARN, CRIT, SAMPLE, BLANK, AI_STEPS, esc, len, kws, freshState, stepIndex,
-  filled as filledIn, meterPct, privateKey, splitPrivate, savePayload, stateFromRow, isConflict,
-  figurePath, sumSheet, sheet, fileHtml, plain, md, fileName, remainingText,
+  filled as filledIn, meterPct, privateKey, splitPrivate, savePayload, stateFromRow,
+  createSaveQueue, figurePath, sumSheet, sheet, fileHtml, plain, md, fileName, remainingText,
 } from './model.js';
 
 const $ = (id) => document.getElementById(id);
 const CONFLICT = '다른 기기에서 고친 내용이 있어요. 새로 불러올까요?';
 const STOPPED = '저장 멈춤: 다른 기기에서 고친 내용이 있어요. 새로고침하면 불러와요';
+const LOAD_STOPPED = '불러오지 못해 저장을 멈췄어요. 새로고침해 주세요';
+const NOT_SAVED = '아직 저장되지 않았어요. 인터넷 연결을 확인하고 다시 해 보세요';
 const ROW_COLS = 'id,title,data,ai,updated_at';
 
 let student = null;
 let id = null; // 지금 작품(inventions.id)
 let st = freshState(SAMPLE);
 let ai = {}; // inventions.ai (단계 id → 피드백 글), 서버가 기록
-let lastAt = null; // 마지막으로 받은 updated_at (null = 서버에 아직 없음)
-let stopReason = null; // 'conflict' | 'load' — 자동 저장 멈춤
-let saveT = null;
-let inflight = null;
-let dirty = false;
 let streaming = null; // { stepId, forId, text }
 let view = { stepId: '', label: '', text: '', err: '' }; // AI 패널에 보이는 것
 let remaining; // 오늘 남은 invent 횟수
@@ -34,6 +31,21 @@ function status(t, stop = false) {
   e.textContent = t;
   e.classList.toggle('stop', stop);
 }
+
+function showConflict() {
+  status(STOPPED, true);
+  if (!$('dlgC').open) $('dlgC').showModal();
+}
+
+// 저장 줄 (lastAt = 마지막으로 받은 updated_at, null = 서버에 아직 없음)
+const q = createSaveQueue({
+  rpc: (args) => sb.rpc('save_invention', args),
+  payload: (at) => savePayload(id, st, at),
+  onSaving: () => status('저장 중…'),
+  onSaved: (_at, stillDirty) => { if (!stillDirty) status('자동 저장됨'); },
+  onConflict: showConflict,
+  onError: () => status('저장하지 못했어요. 인터넷 연결을 확인해 주세요', true),
+});
 
 function readPrivate(rid) {
   try { return JSON.parse(localStorage.getItem(privateKey(rid)) || 'null') || {}; } catch { return {}; }
@@ -55,79 +67,47 @@ function edited() {
 function save() {
   if (st.sample) return; // 예시 작품은 첫 입력 전까지 저장하지 않음
   writePrivate();
-  if (stopReason) return status(stopReason === 'conflict' ? STOPPED : '불러오지 못해 저장을 멈췄어요. 새로고침해 주세요', true);
-  dirty = true;
-  status('저장 중…');
-  clearTimeout(saveT);
-  saveT = setTimeout(() => { saveT = null; flush(); }, 400);
+  if (!q.mark()) status(q.stopReason === 'conflict' ? STOPPED : LOAD_STOPPED, true);
 }
 
-async function flush() {
-  clearTimeout(saveT);
-  saveT = null;
-  while (inflight) await inflight;
-  if (!dirty || stopReason || st.sample) return;
-  dirty = false;
-  inflight = push();
-  try { await inflight; } finally { inflight = null; }
-}
-
-async function push() {
-  const sentId = id;
-  let res;
-  try {
-    res = await sb.rpc('save_invention', savePayload(id, st, lastAt));
-  } catch (e) {
-    res = { error: e };
-  }
-  if (sentId !== id) return; // 그새 새 작품으로 바뀜
-  if (res.error) {
-    if (isConflict(res.error)) {
-      stopReason = 'conflict';
-      status(STOPPED, true);
-      if (!$('dlgC').open) $('dlgC').showModal();
-    } else {
-      dirty = true;
-      status('저장하지 못했어요. 인터넷 연결을 확인해 주세요', true);
-      if (!saveT) saveT = setTimeout(() => { saveT = null; flush(); }, 5000);
-    }
-    return;
-  }
-  lastAt = res.data;
-  if (!dirty) status('자동 저장됨');
+// 지금 작품을 떠나도 되는지 (새 작품·나가기 전). 안 되면 안내하고 false.
+async function canLeave() {
+  if (await q.settle()) return true;
+  if (q.stopReason === 'conflict') showConflict();
+  else toast(NOT_SAVED);
+  return false;
 }
 
 function useRow(row) {
   id = row.id;
   st = stateFromRow(row, readPrivate(row.id));
   ai = row.ai && typeof row.ai === 'object' ? { ...row.ai } : {};
-  lastAt = row.updated_at;
+  q.reset(row.updated_at);
+}
+
+function loadFailed() {
+  id = crypto.randomUUID();
+  st = freshState(SAMPLE);
+  q.reset(null);
+  q.stop('load');
+  status('불러오지 못했어요. 새로고침해 주세요', true);
 }
 
 async function load() {
   const { data, error } = await sb.from('inventions').select(ROW_COLS)
     .eq('student_id', student.id).order('updated_at', { ascending: false }).limit(1);
-  if (error) {
-    id = crypto.randomUUID();
-    st = freshState(SAMPLE);
-    stopReason = 'load';
-    status('불러오지 못했어요. 새로고침해 주세요', true);
-    return;
-  }
+  if (error) return loadFailed();
   if (data?.length) useRow(data[0]);
   else {
     id = crypto.randomUUID();
     st = freshState(SAMPLE);
+    q.reset(null);
   }
 }
 
 async function reloadRow() {
   const { data, error } = await sb.from('inventions').select(ROW_COLS).eq('id', id).maybeSingle();
   if (error || !data) return toast('불러오지 못했어요. 잠시 뒤 다시 해 보세요');
-  clearTimeout(saveT);
-  saveT = null;
-  dirty = false;
-  stopReason = null;
   useRow(data);
   view = { stepId: '', label: '', text: '', err: '' };
   status('자동 저장됨');
@@ -139,9 +119,7 @@ function startNew() {
   id = crypto.randomUUID();
   st = freshState(BLANK);
   ai = {};
-  lastAt = null;
-  dirty = false;
-  stopReason = null;
+  q.reset(null); // 남은 타이머도 지움
   view = { stepId: '', label: '', text: '', err: '' };
   status('자동 저장됨');
   step();
@@ -194,12 +172,18 @@ function resize(file) {
   });
 }
 
+const FIG_STOPPED = '저장이 멈춰 있어요. 먼저 새로 불러와 주세요';
+
 async function attach(key, file) {
+  if (q.stopReason) return toast(FIG_STOPPED);
+  const forId = id;
   const blob = await resize(file);
-  const path = figurePath(student.id, id, key);
+  if (id !== forId) return; // 그새 새 작품으로 바뀜: 옛 작품 그림을 덮어쓰지 않음
+  const path = figurePath(student.id, forId, key);
   const { error } = await sb.storage.from('figures').upload(path, blob, { upsert: true, contentType: 'image/jpeg' });
   if (error) throw error;
   urlCache.delete(path);
+  if (id !== forId) return;
   edited();
   st[key] = path;
   save();
@@ -207,11 +191,14 @@ async function attach(key, file) {
 }
 
 async function detach(key) {
+  if (q.stopReason) return toast(FIG_STOPPED);
+  const forId = id;
   const path = st[key];
   if (!path) return;
   const { error } = await sb.storage.from('figures').remove([path]);
   if (error) return toast('그림을 빼지 못했어요');
   urlCache.delete(path);
+  if (id !== forId) return;
   edited();
   st[key] = '';
   save();
@@ -305,16 +292,19 @@ async function askAi(sid) {
     if (view.stepId === sid) view.err = msg;
     paintAi();
   };
-  try {
-    await flush();
-  } catch { /* push() handles its own errors */ }
-  if (stopReason === 'conflict') {
-    if (!$('dlgC').open) $('dlgC').showModal();
+  // 서버가 저장된 글을 읽으므로 먼저 저장을 끝냄. 그새 더 친 글이 있으면 다시 (최대 3번)
+  for (let n = 0; n < 3; n += 1) {
+    await q.flush();
+    if (!q.dirty || q.stopReason) break;
+  }
+  if (id !== forId) return fail('새 작품으로 바뀌었어요. 다시 눌러 주세요.');
+  if (q.stopReason === 'conflict') {
+    showConflict();
     return fail(CONFLICT);
   }
-  if (stopReason) return fail('저장이 멈춰 있어요. 새로고침해 주세요.');
-  if (st.sample || !lastAt) return fail('먼저 내 글을 써 주세요. 저장된 글을 보고 피드백을 줘요.');
-  if (dirty) return fail('저장하지 못했어요. 인터넷 연결을 확인하고 다시 해 보세요.');
+  if (q.stopReason) return fail('저장이 멈춰 있어요. 새로고침해 주세요.');
+  if (st.sample || !q.lastAt) return fail('먼저 내 글을 써 주세요. 저장된 글을 보고 피드백을 줘요.');
+  if (q.dirty) return fail('저장하지 못했어요. 인터넷 연결을 확인하고 다시 해 보세요.');
   let r;
   try {
     r = await chatStream({ feature: 'invent', inventionId: forId, stepId: sid }, (t) => {
@@ -416,7 +406,7 @@ function step() {
   const i = cur();
   const s = STEPS[i];
   if (view.stepId !== s.id) {
-    if (streaming?.stepId === s.id) view = { stepId: s.id, label: 'AI 피드백', text: streaming.text, err: '' };
+    if (streaming?.stepId === s.id && streaming.forId === id) view = { stepId: s.id, label: 'AI 피드백', text: streaming.text, err: '' };
     else view = ai[s.id] ? { stepId: s.id, label: '지난 피드백', text: ai[s.id], err: '' } : { stepId: '', label: '', text: '', err: '' };
   }
   $('step').innerHTML = `<h2>${s.title}</h2><p class="q">${s.q}</p>${s.id === 'info' ? learn(s) : ''}${s.tips ? `<ul class="tips">${s.tips.map((t) => `<li>${t}</li>`).join('')}</ul>` : ''}${body(s)}${aiBox(s)}
@@ -454,7 +444,7 @@ document.addEventListener('click', async (e) => {
   if (tid === 'dlgNo') $('dlg').close();
   if (tid === 'dlgYes') {
     $('dlg').close();
-    await flush(); // 옛 작품을 먼저 저장 (서버에 남음)
+    if (!(await canLeave())) return; // 옛 작품을 다 저장한 뒤에만 (서버에 남음)
     startNew();
     toast('새 발명 노트를 펼쳤어요');
   }
@@ -464,7 +454,7 @@ document.addEventListener('click', async (e) => {
     await reloadRow();
   }
   if (tid === 'logoutBtn') {
-    try { await flush(); } catch { /* 나가기는 막지 않음 */ }
+    if (!(await canLeave())) return; // 저장 안 된 글이 있으면 로그아웃하지 않음
     await logout();
     location.href = '/';
     return;
@@ -538,10 +528,14 @@ document.addEventListener('change', async (e) => {
 
 // 창을 닫거나 숨길 때 남은 저장을 마저 보냄
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'hidden') flush().catch(() => {});
+  if (document.visibilityState === 'hidden') q.flush().catch(() => {});
 });
+// 저장 대기·실패, 또는 충돌로 멈춘 뒤 고친 글이 있으면 떠나기 전에 묻기
 window.addEventListener('beforeunload', (e) => {
-  if (saveT || inflight || (dirty && !stopReason)) e.preventDefault();
+  if (q.unsaved) {
+    e.preventDefault();
+    e.returnValue = '';
+  }
 });
 
 // ---------- 시작 ----------
@@ -551,10 +545,7 @@ window.addEventListener('beforeunload', (e) => {
   try {
     await load();
   } catch {
-    id = crypto.randomUUID();
-    st = freshState(SAMPLE);
-    stopReason = 'load';
-    status('불러오지 못했어요. 새로고침해 주세요', true);
+    loadFailed();
   }
   step();
 })();

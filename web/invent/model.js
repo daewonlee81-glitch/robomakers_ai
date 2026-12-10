@@ -120,6 +120,85 @@ export function stateFromRow(row, priv) {
 
 export const isConflict = (err) => /conflict/i.test(String(err?.message ?? ''));
 
+// 자동 저장 줄: 한 번에 한 요청만 보내고, 다음 요청은 마지막으로 받은 updated_at 으로 보냄.
+// rpc(args) → { data: updated_at, error }; payload(lastAt) → save_invention 인자.
+// 충돌이면 멈추고(stopReason 'conflict'), 망 오류면 dirty 로 남겨 retryMs 뒤 다시 보냄.
+export function createSaveQueue({
+  rpc, payload, delay = 400, retryMs = 5000,
+  timers = { set: (f, ms) => setTimeout(f, ms), clear: (t) => clearTimeout(t) },
+  onSaving, onSaved, onConflict, onError,
+}) {
+  let dirty = false;
+  let timer = null;
+  let inflight = null;
+  let stopReason = null;
+  let lastAt = null;
+  let lostEdits = false; // 멈춘 뒤에 고친 내용 (서버에 못 감)
+  let gen = 0; // reset 마다 올라감: 옛 작품의 늦은 응답은 버림
+
+  const disarm = () => { if (timer !== null) timers.clear(timer); timer = null; };
+  const arm = (ms) => { disarm(); timer = timers.set(() => { timer = null; flush(); }, ms); };
+
+  async function push() {
+    const g = gen;
+    let res;
+    try { res = await rpc(payload(lastAt)); } catch (e) { res = { error: e }; }
+    if (g !== gen) return;
+    if (res?.error) {
+      if (isConflict(res.error)) {
+        stopReason = 'conflict';
+        onConflict?.();
+      } else {
+        dirty = true;
+        onError?.(res.error);
+        if (timer === null) arm(retryMs);
+      }
+      return;
+    }
+    lastAt = res.data;
+    onSaved?.(lastAt, dirty);
+  }
+
+  async function flush() {
+    disarm();
+    while (inflight) await inflight;
+    if (!dirty || stopReason) return;
+    dirty = false;
+    inflight = push();
+    try { await inflight; } finally { inflight = null; }
+  }
+
+  return {
+    // 고친 내용이 생김. 멈춰 있으면 false.
+    mark() {
+      if (stopReason) { lostEdits = true; return false; }
+      dirty = true;
+      onSaving?.();
+      arm(delay);
+      return true;
+    },
+    flush,
+    // 남은 저장을 마저 보내고, 이 작품을 떠나도 되는지 (새 작품·나가기 전)
+    async settle() {
+      await flush();
+      return !(dirty || timer !== null || stopReason === 'conflict' || lostEdits);
+    },
+    reset(at = null) {
+      disarm();
+      dirty = false;
+      stopReason = null;
+      lostEdits = false;
+      lastAt = at;
+      gen += 1;
+    },
+    stop(reason) { disarm(); stopReason = reason; },
+    get lastAt() { return lastAt; },
+    get stopReason() { return stopReason; },
+    get dirty() { return dirty; },
+    get unsaved() { return dirty || timer !== null || inflight !== null || lostEdits; },
+  };
+}
+
 export const remainingText = (n) => (Number.isFinite(n) ? `오늘 남은 피드백: ${n}번` : '');
 
 // ---- 미리보기 / 내보내기 ----

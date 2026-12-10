@@ -1,3 +1,4 @@
+@import url('/banner.css');
 :root {
   color-scheme: light dark;
   --cobalt: #2346d8;
@@ -76,12 +77,3 @@ input:focus-visible, textarea:focus-visible, button:focus-visible, a:focus-visib
 .rules { padding-left: 1.2em; margin: 0; }
 .rules li { margin: 8px 0; }
 .hidden { display: none !important; }
-.ai-banner {
-  position: fixed; top: 0; left: 0; right: 0; z-index: 100;
-  padding: 6px 12px;
-  text-align: center; font-weight: 700; font-size: .95rem;
-  color: #1a2140; background: var(--sun);
-  border-bottom: 2px solid var(--cobalt);
-}
-.ai-banner ~ * { scroll-margin-top: 40px; }
-body:has(.ai-banner) { padding-top: 38px; }
