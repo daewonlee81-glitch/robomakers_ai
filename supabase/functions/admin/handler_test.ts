@@ -27,6 +27,8 @@ class FakeDb implements AdminDb {
   failInsertStudent: 'throw' | 'exists' | null = null;
   casFailures = 0;
   failRemove = false;
+  failDeleteAuth = false;
+  failSetPassword = false;
   /** n-th revokeSessions call (1-based) fails; 0 = never */
   failRevoke = 0;
   revokeCalls = 0;
@@ -64,8 +66,18 @@ class FakeDb implements AdminDb {
     return Promise.resolve({ id });
   }
   deleteAuthUser(id: string) {
+    if (this.failDeleteAuth) return Promise.reject(new Error('auth down'));
     this.deletedAuth.push(id);
     this.authUsers.delete(id);
+    this.students.delete(id); // students.id references auth.users on delete cascade
+    return Promise.resolve();
+  }
+  authUserIdByEmail(email: string) {
+    for (const [id, u] of this.authUsers) if (u.email === email.trim().toLowerCase()) return Promise.resolve(id);
+    return Promise.resolve(null);
+  }
+  queuePurge(studentId: string) {
+    if (!this.queue.includes(studentId)) this.queue.push(studentId);
     return Promise.resolve();
   }
   insertStudent(row: NewStudent) {
@@ -76,6 +88,7 @@ class FakeDb implements AdminDb {
     return Promise.resolve('ok' as const);
   }
   setPassword(userId: string, password: string) {
+    if (this.failSetPassword) return Promise.reject(new Error('auth down'));
     this.authUsers.get(userId)!.password = password;
     return Promise.resolve();
   }
@@ -243,12 +256,13 @@ Deno.test('create_students: real PINs are 6 digits', async () => {
 
 Deno.test('create_students: existing code (students row or auth email or same batch) → exists', async () => {
   const { call, db } = setup(['111111']);
-  db.authUsers.set('x', { email: 'rm27-50@students.robomakers.co.kr', password: '1' }); // auth user without row
+  // auth user with this email whose id already has a students row under another code
+  db.authUsers.set(STUDENT_ID, { email: 'rm27-50@students.robomakers.co.kr', password: '111111' });
   const r = await call({
     action: 'create_students',
     rows: [
       { code: 'rm27-90', nickname: 'a', class_name: 'c', grade_group: 'elem' }, // students row exists
-      { code: 'RM27-50', nickname: 'b', class_name: 'c', grade_group: 'elem' }, // auth email exists
+      { code: 'RM27-50', nickname: 'b', class_name: 'c', grade_group: 'elem' }, // auth email taken by a student
       { code: 'RM27-51', nickname: 'c', class_name: 'c', grade_group: 'elem' },
       { code: 'rm27-51', nickname: 'd', class_name: 'c', grade_group: 'elem' }, // duplicate in batch
     ],
@@ -260,6 +274,7 @@ Deno.test('create_students: existing code (students row or auth email or same ba
     { code: 'RM27-51', pin: '111111' },
     { code: 'RM27-51', error: 'exists' },
   ]);
+  assertEquals(db.authUsers.get(STUDENT_ID)!.password, '111111'); // never touched
   assertEquals(db.calls.filter((c) => c.startsWith('createAuth:rm27-90')).length, 0);
   assertEquals(db.students.get(STUDENT_ID)!.code, 'RM27-90');
 });
@@ -359,6 +374,30 @@ Deno.test('create_students: students insert fails → auth user deleted (no orph
   assertEquals(r3.body, [{ code: 'RM27-62', pin: '555555' }]);
 });
 
+Deno.test('create_students: auth user without students row (earlier orphan) is recovered', async () => {
+  const { call, db } = setup(['246802']);
+  const ORPHAN = '99999999-0000-4000-8000-0000000000ff';
+  db.authUsers.set(ORPHAN, { email: 'rm27-70@students.robomakers.co.kr', password: 'old' });
+  const r = await call({ action: 'create_students', rows: [{ code: 'RM27-70', nickname: '복구', class_name: 'c', grade_group: 'high' }] });
+  assertEquals(r.body, [{ code: 'RM27-70', pin: '246802' }]);
+  const row = db.students.get(ORPHAN)!;
+  assertEquals([row.code, row.nickname, row.grade_group, row.role, row.active], ['RM27-70', '복구', 'high', 'student', true]);
+  assertEquals(db.authUsers.get(ORPHAN)!.password, '246802');
+  assertEquals(db.revoked, [ORPHAN]); // sessions opened with the old password end
+  assertEquals(db.deletedAuth, []); // the pre-existing auth user is never deleted
+});
+
+Deno.test('create_students: recovery that cannot set the PIN → server, row kept for reset_pin', async () => {
+  const { call, db } = setup(['246802']);
+  const ORPHAN = '99999999-0000-4000-8000-0000000000fe';
+  db.authUsers.set(ORPHAN, { email: 'rm27-71@students.robomakers.co.kr', password: 'old' });
+  db.failSetPassword = true;
+  const r = await call({ action: 'create_students', rows: [{ code: 'RM27-71', grade_group: 'elem' }] });
+  assertEquals(r.body, [{ code: 'RM27-71', error: 'server' }]);
+  assertEquals(db.authUsers.get(ORPHAN)!.password, 'old');
+  assertEquals(db.deletedAuth, []);
+});
+
 Deno.test('randomPin: 6 digits with leading zeros, no modulo bias (rejects the top range)', () => {
   const seq = [4294967295, 42]; // first value is in the rejected tail
   let i = 0;
@@ -407,6 +446,37 @@ Deno.test('reset_pin: bad id → 400; unknown or teacher → 404, nothing change
   assertEquals((await call({ action: 'reset_pin', student_id: TEACHER_ID })).status, 404);
   assertEquals(db.authUsers.get(TEACHER_ID)!.password, 'secret');
   assertEquals(db.revoked, []);
+});
+
+// ---------------------------------------------------------------- delete_student
+
+Deno.test('delete_student: queues figures, deletes the auth user (row cascades)', async () => {
+  const { call, db } = setup();
+  const r = await call({ action: 'delete_student', student_id: STUDENT_ID });
+  assertEquals(r.status, 200);
+  assertEquals(r.body, { ok: true });
+  assertEquals(db.deletedAuth, [STUDENT_ID]);
+  assertEquals(db.students.has(STUDENT_ID), false);
+  assertEquals(db.queue, [STUDENT_ID]);
+});
+
+Deno.test('delete_student: teacher / unknown → 404, bad id → 400, student token → 403; nothing deleted', async () => {
+  const { call, db } = setup();
+  assertEquals((await call({ action: 'delete_student', student_id: TEACHER_ID })).status, 404);
+  assertEquals((await call({ action: 'delete_student', student_id: OTHER_ID })).status, 404);
+  assertEquals((await call({ action: 'delete_student', student_id: 'x' })).status, 400);
+  assertEquals((await call({ action: 'delete_student', student_id: STUDENT_ID }, STUDENT_TOKEN)).status, 403);
+  assertEquals(db.deletedAuth, []);
+  assertEquals(db.queue, []);
+});
+
+Deno.test('delete_student: auth delete fails → 500, queue entry withdrawn (figures of a live student stay)', async () => {
+  const { call, db } = setup();
+  db.failDeleteAuth = true;
+  const r = await call({ action: 'delete_student', student_id: STUDENT_ID });
+  assertEquals(r.status, 500);
+  assertEquals(db.queue, []);
+  assertEquals(db.students.has(STUDENT_ID), true);
 });
 
 // ---------------------------------------------------------------- set_*

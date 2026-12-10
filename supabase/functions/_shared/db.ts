@@ -93,9 +93,10 @@ export function mergeSettings(v: Partial<Settings> | null | undefined): Settings
 
 const CHAT_ROLES = ['user', 'assistant'];
 
-export function createSupabaseDb(url: string, serviceKey: string): Db {
+export function createSupabaseDb(url: string, serviceKey: string, opts: { fetch?: typeof fetch } = {}): Db {
   const sb: SupabaseClient = createClient(url, serviceKey, {
     auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+    ...(opts.fetch ? { global: { fetch: opts.fetch } } : {}),
   });
 
   const convMsgs = () =>
@@ -192,25 +193,18 @@ export function createSupabaseDb(url: string, serviceKey: string): Db {
         | { value: Record<string, unknown> }
         | null;
       if (!cur || cur.value?.budget_alert_sent_month === month) return false;
-      // Compare-and-set on the month key so two concurrent requests send one alert.
+      // Atomic compare-and-set of the month key only (jsonb_set in SQL), so two concurrent
+      // requests send one alert and a teacher's settings edit is never overwritten.
       const prev = cur.value?.budget_alert_sent_month;
-      let q = sb.from('settings').update({ value: { ...cur.value, budget_alert_sent_month: month } }).eq('id', 1);
-      q = typeof prev === 'string'
-        ? q.eq('value->>budget_alert_sent_month', prev)
-        : q.is('value->>budget_alert_sent_month', null); // ->> is SQL NULL for JSON null and missing
-      const r = await q.select('id');
-      return (check(r, 'claimBudgetAlert') as unknown[]).length > 0;
+      const r = await sb.rpc('set_budget_alert_month', {
+        p_month: month,
+        p_expected: typeof prev === 'string' ? prev : null,
+      });
+      return check(r, 'claimBudgetAlert') === true;
     },
     async releaseBudgetAlert(month, prev) {
-      const cur = check(await sb.from('settings').select('value').eq('id', 1).maybeSingle(), 'readSettings') as
-        | { value: Record<string, unknown> }
-        | null;
-      if (!cur || cur.value?.budget_alert_sent_month !== month) return;
-      check(
-        await sb.from('settings').update({ value: { ...cur.value, budget_alert_sent_month: prev } })
-          .eq('id', 1).eq('value->>budget_alert_sent_month', month),
-        'releaseBudgetAlert',
-      );
+      const r = await sb.rpc('set_budget_alert_month', { p_month: prev, p_expected: month });
+      check(r, 'releaseBudgetAlert');
     },
   };
 }

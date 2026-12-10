@@ -169,8 +169,9 @@ export function createHandler(deps: AdminDeps): (req: Request) => Promise<Respon
         classIds.set(className, classId);
       }
       const pin = newPin();
-      const user = await db.createAuthUser(`${code.toLowerCase()}@${STUDENT_EMAIL_DOMAIN}`, pin);
-      if (user === 'exists') return { code, error: 'exists' };
+      const email = `${code.toLowerCase()}@${STUDENT_EMAIL_DOMAIN}`;
+      const user = await db.createAuthUser(email, pin);
+      if (user === 'exists') return await recover(code, email, pin, nickname, classId, grade);
       const row: NewStudent = { id: user.id, code, nickname, class_id: classId, grade_group: grade };
       let inserted: 'ok' | 'exists';
       try {
@@ -189,6 +190,28 @@ export function createHandler(deps: AdminDeps): (req: Request) => Promise<Respon
       console.error(`admin: create ${code}: ${(e as Error)?.message ?? e}`);
       return { code, error: 'server' };
     }
+  }
+
+  /** The email is taken but the code has no students row: an auth user left behind (e.g. a
+   *  failed clean-up). Attach a students row to it and give it the new PIN. Never touches an
+   *  auth user that already has a students row (teacher or another student). */
+  async function recover(
+    code: string,
+    email: string,
+    pin: string,
+    nickname: string,
+    classId: string | null,
+    grade: GradeGroup,
+  ): Promise<CreateResult> {
+    const id = await db.authUserIdByEmail(email);
+    if (!id || (await db.getStudent(id))) return { code, error: 'exists' };
+    // the row first: a unique violation (lost race) leaves the auth user untouched
+    if ((await db.insertStudent({ id, code, nickname, class_id: classId, grade_group: grade })) === 'exists') {
+      return { code, error: 'exists' };
+    }
+    await db.setPassword(id, pin); // throws → 'server'; the row exists, so reset_pin can fix it
+    await db.revokeSessions(id).catch((e) => console.error(`admin: revoke on recovery ${id}: ${e?.message ?? e}`));
+    return { code, pin };
   }
 
   async function listAll(prefix: string, depth: number): Promise<string[]> {
@@ -232,6 +255,20 @@ export function createHandler(deps: AdminDeps): (req: Request) => Promise<Respon
           return json(200, { pin, warning: 'sessions_not_revoked' }, cors);
         }
         return json(200, { pin }, cors);
+      }
+      case 'delete_student': {
+        const id = uuidField(b, 'student_id');
+        const s = await db.getStudent(id);
+        if (!s || s.role !== 'student') return notFound();
+        // queue first so the figures are removed by purge_storage; withdraw it if the delete fails
+        await db.queuePurge(id);
+        try {
+          await db.deleteAuthUser(id); // students row cascades; messages/flags keep student_id null (0002)
+        } catch (e) {
+          await db.dequeue(id).catch((e2) => console.error(`admin: dequeue ${id}: ${e2?.message ?? e2}`));
+          throw e;
+        }
+        return ok();
       }
       case 'set_active': {
         const id = uuidField(b, 'student_id');

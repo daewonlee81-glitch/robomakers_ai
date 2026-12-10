@@ -7,8 +7,9 @@
 #   TEACHER_TOKEN             access token of the teacher account (students.role = 'teacher')
 #   STUDENT_TOKEN             access token of any student account
 #
-# Creates two students SMK<random>-1 / -2 (left in place, suspended at the end; their codes are
-# printed). Needs: bash, curl, python3. Exit code = number of failed checks.
+# Creates two students SMK<random>-1 / -2 and deletes them again at the end (delete_student).
+# Makes no Claude call (chat requests are refused before the model: too long / auth).
+# Needs: bash, curl, python3. Exit code = number of failed checks.
 set -uo pipefail
 
 : "${SUPABASE_URL:?set SUPABASE_URL}"
@@ -71,14 +72,40 @@ OLD_TOKEN="$(pj 'j.get("access_token","")' < "$TMP/login" 2>/dev/null)"
 SID="$(pj 'j["user"]["id"]' < "$TMP/login" 2>/dev/null)"
 [[ "$code" == 200 && -n "$OLD_TOKEN" && -n "$SID" ]] && ok "logged in ($SID)" || bad "status $code $(cat "$TMP/login")"
 
-echo "5. reset_pin → new PIN; old token rejected by chat; old PIN fails, new PIN works"
+# chat with $OLD_TOKEN and a 12,001-character text: a valid, consented token gets 429 too_long
+# (or outside_hours) before any model call; a revoked one gets 401 auth
+LONG_BODY="$(python3 -c 'import json; print(json.dumps({"feature":"robot_chat","text":"a"*12001}))')"
+chat_old() {
+  curl -s -o "$TMP/chat" -w '%{http_code}' -X POST "$FN/chat" \
+    -H "Authorization: Bearer $OLD_TOKEN" -H "apikey: $SUPABASE_PUBLISHABLE_KEY" \
+    -H 'Content-Type: application/json' --data-binary "$LONG_BODY"
+}
+# save_invention with $OLD_TOKEN → writes $TMP/save, echoes HTTP status
+save_old() {
+  local inv
+  inv="$(python3 -c 'import uuid; print(uuid.uuid4())')"
+  curl -s -o "$TMP/save" -w '%{http_code}' -X POST "$SUPABASE_URL/rest/v1/rpc/save_invention" \
+    -H "Authorization: Bearer $OLD_TOKEN" -H "apikey: $SUPABASE_PUBLISHABLE_KEY" -H 'Content-Type: application/json' \
+    --data-binary "{\"p_id\":\"$inv\",\"p_data\":{},\"p_title\":\"smoke\",\"p_expected\":null}"
+}
+
+echo "4b. set_consent → the old token works before the reset (chat not 401, save_invention 200)"
+TODAY="$(python3 -c 'import datetime; print((datetime.datetime.utcnow()+datetime.timedelta(hours=9)).date())')"
+code="$(admin "$TEACHER_TOKEN" "{\"action\":\"set_consent\",\"student_id\":\"$SID\",\"consent_on\":\"$TODAY\"}")"
+[[ "$code" == 200 ]] && ok "consent set ($TODAY)" || bad "set_consent status $code $(cat "$TMP/body")"
+chat_code="$(chat_old)"
+[[ "$chat_code" != 401 && "$chat_code" != 403 ]] && ok "old token before reset → chat $chat_code" || bad "before reset → chat $chat_code $(cat "$TMP/chat")"
+code="$(save_old)"
+[[ "$code" == 200 ]] && ok "old token before reset → save_invention 200" || bad "save_invention status $code $(cat "$TMP/save")"
+
+echo "5. reset_pin → new PIN; old token refused by chat (401 auth) and PostgREST (not_active); old PIN fails, new PIN works"
 code="$(admin "$TEACHER_TOKEN" "{\"action\":\"reset_pin\",\"student_id\":\"$SID\"}")"
 NEWPIN="$(pj 'j.get("pin","")' < "$TMP/body" 2>/dev/null)"
-[[ "$code" == 200 && "$NEWPIN" =~ ^[0-9]{6}$ ]] && ok "new PIN" || bad "status $code $(cat "$TMP/body")"
-chat_code="$(curl -s -o "$TMP/chat" -w '%{http_code}' -X POST "$FN/chat" \
-  -H "Authorization: Bearer $OLD_TOKEN" -H "apikey: $SUPABASE_PUBLISHABLE_KEY" \
-  -H 'Content-Type: application/json' --data-binary '{"feature":"robot_chat","text":"안녕"}')"
-[[ "$chat_code" == 401 || "$chat_code" == 403 ]] && ok "old token → chat $chat_code" || bad "old token → chat $chat_code $(cat "$TMP/chat")"
+[[ "$code" == 200 && "$NEWPIN" =~ ^[0-9]{6}$ ]] && ! grep -q '"warning"' "$TMP/body" && ok "new PIN" || bad "status $code $(cat "$TMP/body")"
+chat_code="$(chat_old)"
+[[ "$chat_code" == 401 ]] && grep -q '"error":"auth"' "$TMP/chat" && ok "old token → chat 401 auth" || bad "old token → chat $chat_code $(cat "$TMP/chat")"
+code="$(save_old)"
+[[ "$code" != 200 ]] && grep -q 'not_active' "$TMP/save" && ok "old token → save_invention $code not_active" || bad "old token → save_invention $code $(cat "$TMP/save")"
 if [[ "$NEWPIN" != "$PIN1" ]]; then
   code="$(login "$C1" "$PIN1")"
   [[ "$code" == 400 ]] && ok "old PIN refused" || bad "old PIN login status $code"
@@ -92,13 +119,17 @@ code="$(admin "$TEACHER_TOKEN" '{"action":"create_students","rows":[{"code":"SMK
 code="$(admin "$TEACHER_TOKEN" "{\"action\":\"set_consent\",\"student_id\":\"$SID\",\"consent_on\":\"2026-02-30\"}")"
 [[ "$code" == 400 ]] && ok "400 bad date" || bad "status $code $(cat "$TMP/body")"
 
-echo "7. clean-up: suspend both test students"
+echo "7. clean-up: delete_student for both test students; their login fails afterwards"
 for c in "$C1" "$C2"; do
-  code="$(login "$c" "$([[ "$c" == "$C1" ]] && echo "$NEWPIN" || echo "$PIN2")")"
+  pin="$([[ "$c" == "$C1" ]] && echo "$NEWPIN" || echo "$PIN2")"
+  login "$c" "$pin" >/dev/null
   id="$(pj 'j["user"]["id"]' < "$TMP/login" 2>/dev/null)"
-  [[ -n "$id" ]] && admin "$TEACHER_TOKEN" "{\"action\":\"set_active\",\"student_id\":\"$id\",\"active\":false}" >/dev/null
+  if [[ -z "$id" ]]; then bad "cannot log in $c to find its id: $(cat "$TMP/login")"; continue; fi
+  code="$(admin "$TEACHER_TOKEN" "{\"action\":\"delete_student\",\"student_id\":\"$id\"}")"
+  [[ "$code" == 200 ]] && ok "deleted $c" || bad "delete $c status $code $(cat "$TMP/body")"
+  code="$(login "$c" "$pin")"
+  [[ "$code" == 400 ]] && ok "$c can no longer log in" || bad "$c login after delete: $code"
 done
-echo "   (accounts $C1 / $C2 left suspended; delete them in the dashboard if you like)"
 
 echo
 echo "passed $PASS, failed $FAIL"

@@ -2,9 +2,11 @@
 -- Runs as one transaction and ends in ROLLBACK: every row it creates
 -- (auth.users, students, inventions, messages, storage.objects …) is thrown away.
 -- Any failed expectation aborts with 'FAIL <n>: …'. Success = 'ALL RLS CHECKS PASSED'.
--- Needs migrations 0001 + 0002. Local run (throwaway Postgres, see local_mock.sql):
+-- Needs migrations 0001 + 0002 + 0003. Local run (throwaway Postgres, see local_mock.sql):
 --   psql -v ON_ERROR_STOP=1 -f local_mock.sql -f ../migrations/0001_schema.sql \
---        -f ../migrations/0002_hardening.sql -f rls_check.sql
+--        -f ../migrations/0002_hardening.sql -f ../migrations/0003_purge.sql -f rls_check.sql
+-- Every signed-in user gets an auth.sessions row and a session_id claim, like a real token;
+-- section 11 revokes A's session (PIN reset) and checks the still-valid token is refused.
 --
 -- Fixed ids (only live inside this transaction):
 --   A  = student A          aaaaaaaa-0000-4000-8000-00000000000a
@@ -33,6 +35,17 @@ values ('cccccccc-0000-4000-8000-000000000001', 'RLS 테스트반', current_date
 insert into public.students (id, code, nickname, class_id, grade_group, role) values
   ('aaaaaaaa-0000-4000-8000-00000000000a', 'RLS-A', '에이', 'cccccccc-0000-4000-8000-000000000001', 'elem', 'student'),
   ('aaaaaaaa-0000-4000-8000-00000000000b', 'RLS-B', '비', null, 'middle', 'student');
+
+-- sessions (ids 5555…-<user>) matching the session_id claim of each token below
+insert into auth.sessions (id, user_id) values
+  ('55555555-0000-4000-8000-00000000000a', 'aaaaaaaa-0000-4000-8000-00000000000a'),
+  ('55555555-0000-4000-8000-00000000000b', 'aaaaaaaa-0000-4000-8000-00000000000b'),
+  ('55555555-0000-4000-8000-00000000000c', 'aaaaaaaa-0000-4000-8000-00000000000c'),
+  ('55555555-0000-4000-8000-00000000000d', 'aaaaaaaa-0000-4000-8000-00000000000d');
+
+-- the live project already has the real teacher (code TEACHER): move it aside inside this
+-- transaction so promote_teacher can give the test teacher that code (rolled back at the end)
+update public.students set code = 'TEACHER-' || left(id::text, 8) where code = 'TEACHER';
 
 -- teacher via promote_teacher (as the dashboard SQL editor would run it)
 select public.promote_teacher('RLS-T@rls-test.invalid');
@@ -131,7 +144,7 @@ drop table public._rls_probe;
 
 -- ---------------------------------------------------------------- student A
 set local role authenticated;
-select set_config('request.jwt.claims', '{"sub":"aaaaaaaa-0000-4000-8000-00000000000a","role":"authenticated"}', true);
+select set_config('request.jwt.claims', '{"sub":"aaaaaaaa-0000-4000-8000-00000000000a","role":"authenticated","session_id":"55555555-0000-4000-8000-00000000000a"}', true);
 
 do $$
 declare
@@ -373,7 +386,7 @@ reset role;
 
 -- ---------------------------------------------------------------- auth user without a students row
 set local role authenticated;
-select set_config('request.jwt.claims', '{"sub":"aaaaaaaa-0000-4000-8000-00000000000d","role":"authenticated"}', true);
+select set_config('request.jwt.claims', '{"sub":"aaaaaaaa-0000-4000-8000-00000000000d","role":"authenticated","session_id":"55555555-0000-4000-8000-00000000000d"}', true);
 do $$
 declare err text;
 begin
@@ -394,7 +407,7 @@ reset role;
 
 -- ---------------------------------------------------------------- teacher
 set local role authenticated;
-select set_config('request.jwt.claims', '{"sub":"aaaaaaaa-0000-4000-8000-00000000000c","role":"authenticated"}', true);
+select set_config('request.jwt.claims', '{"sub":"aaaaaaaa-0000-4000-8000-00000000000c","role":"authenticated","session_id":"55555555-0000-4000-8000-00000000000c"}', true);
 
 do $$
 declare
@@ -450,7 +463,7 @@ reset role;
 -- ---------------------------------------------------------------- inactive student
 update public.students set active = false where id = 'aaaaaaaa-0000-4000-8000-00000000000b';
 set local role authenticated;
-select set_config('request.jwt.claims', '{"sub":"aaaaaaaa-0000-4000-8000-00000000000b","role":"authenticated"}', true);
+select set_config('request.jwt.claims', '{"sub":"aaaaaaaa-0000-4000-8000-00000000000b","role":"authenticated","session_id":"55555555-0000-4000-8000-00000000000b"}', true);
 do $$
 declare err text;
 begin
@@ -487,6 +500,56 @@ begin
     raise exception 'FAIL 8.7: B''s figure changed while B was inactive';
   end if;
 end $$;
+
+-- ---------------------------------------------------------------- revoked session (PIN reset); Review Focus 5
+-- A is active, but the teacher reset A's PIN: revoke_sessions deleted A's session, while A's
+-- access token is still a validly signed JWT until it expires.
+select public.revoke_sessions('aaaaaaaa-0000-4000-8000-00000000000a');
+insert into storage.objects (bucket_id, name) values
+  ('figures', 'aaaaaaaa-0000-4000-8000-00000000000a/bbbbbbbb-0000-4000-8000-00000000000a/keep.jpg');
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"aaaaaaaa-0000-4000-8000-00000000000a","role":"authenticated","session_id":"55555555-0000-4000-8000-00000000000a"}', true);
+do $$
+declare err text; n int; ok boolean;
+begin
+  if public.is_active_student() then raise exception 'FAIL 11.1: is_active_student() true after the session was revoked'; end if;
+  begin
+    perform public.save_invention('bbbbbbbb-0000-4000-8000-0000000000a1', '{}', 'x', null);
+  exception when others then err := sqlerrm;
+  end;
+  if err is distinct from 'not_active' then raise exception 'FAIL 11.2: revoked session saved (→ %)', coalesce(err, 'success'); end if;
+  ok := false;
+  begin
+    insert into storage.objects (bucket_id, name) values ('figures', 'aaaaaaaa-0000-4000-8000-00000000000a/bbbbbbbb-0000-4000-8000-00000000000a/new.jpg');
+  exception when insufficient_privilege then ok := true;
+  end;
+  if not ok then raise exception 'FAIL 11.3: revoked session uploaded a figure'; end if;
+  select count(*) into n from storage.objects where bucket_id = 'figures' and name like 'aaaaaaaa-0000-4000-8000-00000000000a/%';
+  if n <> 0 then raise exception 'FAIL 11.4: revoked session reads % own figures', n; end if;
+  update storage.objects set metadata = '{"x":1}' where bucket_id = 'figures' and name like 'aaaaaaaa-0000-4000-8000-00000000000a/%';
+  get diagnostics n = row_count;
+  if n <> 0 then raise exception 'FAIL 11.5: revoked session overwrote % own figures', n; end if;
+end $$;
+-- a token without session_id (or with an unknown one) is refused the same way
+select set_config('request.jwt.claims', '{"sub":"aaaaaaaa-0000-4000-8000-00000000000a","role":"authenticated"}', true);
+do $$
+begin
+  if public.is_active_student() then raise exception 'FAIL 11.6: is_active_student() true without session_id'; end if;
+end $$;
+reset role;
+-- a new login creates a new session → allowed again
+insert into auth.sessions (id, user_id) values ('55555555-0000-4000-8000-0000000000a2', 'aaaaaaaa-0000-4000-8000-00000000000a');
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"aaaaaaaa-0000-4000-8000-00000000000a","role":"authenticated","session_id":"55555555-0000-4000-8000-0000000000a2"}', true);
+do $$
+begin
+  if not public.is_active_student() then raise exception 'FAIL 11.7: new session not accepted'; end if;
+  perform public.save_invention('bbbbbbbb-0000-4000-8000-0000000000a2', '{}', 'x', null);
+  -- another user's session id in A's token does not count
+  perform set_config('request.jwt.claims', '{"sub":"aaaaaaaa-0000-4000-8000-00000000000a","role":"authenticated","session_id":"55555555-0000-4000-8000-00000000000c"}', true);
+  if public.is_active_student() then raise exception 'FAIL 11.8: another user''s session accepted'; end if;
+end $$;
+reset role;
 
 -- ---------------------------------------------------------------- anon: nothing anywhere
 set local role anon;

@@ -1,4 +1,5 @@
--- Retention purge check for robomakers-ai (Task 6, migration 0003_purge).
+-- Retention purge check for robomakers-ai (Task 6, migration 0003_purge): purge_expired,
+-- revoke_sessions, set_budget_alert_month, auth_user_id_by_email, classes.name unique.
 -- Runs as one transaction and ends in ROLLBACK. Any failed expectation aborts with
 -- 'FAIL <n>: …'. Success = 'ALL PURGE CHECKS PASSED'.
 -- Local run (throwaway Postgres, see local_mock.sql), from supabase/tests:
@@ -57,6 +58,17 @@ insert into public.messages (student_id, feature, role, content, cost_usd, creat
   ('eeeeeeee-0000-4000-8000-00000000000e', 'invent', 'assistant', 'may', 2, '2026-05-31 14:59:59+00'),
   ('eeeeeeee-0000-4000-8000-00000000000e', 'moderation', 'internal', 'june', 3, '2026-05-31 15:00:00+00');
 
+-- rows of deleted students (student_id null, kept for cost by 0002): one old (purged, cost
+-- archived under 2025-01), one recent (kept); an old flag without a message (purged)
+insert into public.messages (student_id, feature, role, content, cost_usd, created_at) values
+  (null, 'robot_code', 'assistant', 'purge-orphan-old', 7, '2025-01-10 00:00:00+00'),
+  (null, 'robot_code', 'assistant', 'purge-orphan-new', 0.125, now() - interval '1 day');
+insert into public.flags (student_id, message_id, direction, reason, created_at)
+select null, id, 'output', 'purge-orphan-old', '2025-01-10 00:00:00+00' from public.messages where content = 'purge-orphan-old';
+insert into public.flags (student_id, message_id, direction, reason, created_at) values
+  (null, null, 'input', 'purge-orphan-old-nomsg', '2025-01-10 00:00:00+00'),
+  (null, null, 'input', 'purge-orphan-new-nomsg', now() - interval '1 day');
+
 -- a flag per student, on its message
 insert into public.flags (student_id, message_id, direction, reason)
 select m.student_id, m.id, 'output', 'purge test' from public.messages m
@@ -88,6 +100,7 @@ create temp table _base on commit drop as select
   public.cost_this_month() as month_cost,
   (select coalesce(sum(cost_usd), 0) from public.cost_archive where month = '2026-05') as may,
   (select coalesce(sum(cost_usd), 0) from public.cost_archive where month = '2026-06') as june,
+  (select coalesce(sum(cost_usd), 0) from public.cost_archive where month = '2025-01') as jan25,
   (select coalesce(sum(cost_usd), 0) from public.cost_archive
     where month = to_char(now() at time zone 'Asia/Seoul', 'YYYY-MM')) as cur,
   (select count(*) from public.messages m join public.students s on s.id = m.student_id where s.code in ('PURGE-K', 'PURGE-B', 'PURGE-N')) as other_msgs,
@@ -190,6 +203,24 @@ begin
   end if;
 end $$;
 
+-- ---------------------------------------------------------------- rows of deleted students
+do $$
+declare b record;
+begin
+  select * into b from _base;
+  if exists (select 1 from public.messages where content = 'purge-orphan-old')
+     or exists (select 1 from public.flags where reason in ('purge-orphan-old', 'purge-orphan-old-nomsg')) then
+    raise exception 'FAIL 2.16: old rows of deleted students (student_id null) not purged';
+  end if;
+  if not exists (select 1 from public.messages where content = 'purge-orphan-new')
+     or not exists (select 1 from public.flags where reason = 'purge-orphan-new-nomsg') then
+    raise exception 'FAIL 2.17: recent rows of deleted students were purged';
+  end if;
+  if (select coalesce(sum(cost_usd), 0) from public.cost_archive where month = '2025-01') <> b.jan25 + 7 then
+    raise exception 'FAIL 2.18: cost of purged deleted-student rows not archived under 2025-01';
+  end if;
+end $$;
+
 -- ---------------------------------------------------------------- second run: nothing left to purge
 do $$
 declare n int;
@@ -225,6 +256,63 @@ begin
     raise exception 'FAIL 4.3: revoke_sessions(E) touched K''s sessions';
   end if;
   if public.revoke_sessions(null) <> 0 then raise exception 'FAIL 4.4: revoke_sessions(null) <> 0'; end if;
+end $$;
+
+-- ---------------------------------------------------------------- set_budget_alert_month (atomic CAS)
+create temp table _alert on commit drop as
+  select value->>'budget_alert_sent_month' as prev, value - 'budget_alert_sent_month' as rest
+  from public.settings where id = 1;
+grant select on _alert to service_role;
+set local role service_role;
+create temp table _cas on commit drop as select
+  public.set_budget_alert_month('2099-01', (select prev from _alert)) as claim1,
+  public.set_budget_alert_month('2099-01', (select prev from _alert)) as claim2;
+reset role;
+do $$
+declare a record; c record; v jsonb;
+begin
+  select * into a from _alert;
+  select * into c from _cas;
+  -- the two calls run in order: first wins, second sees '2099-01' ≠ expected
+  if not c.claim1 or c.claim2 then raise exception 'FAIL 5.1: CAS results %, %', c.claim1, c.claim2; end if;
+  select value into v from public.settings where id = 1;
+  if v->>'budget_alert_sent_month' <> '2099-01' or v - 'budget_alert_sent_month' <> a.rest then
+    raise exception 'FAIL 5.2: claim did not set only budget_alert_sent_month: %', v;
+  end if;
+  -- release back to the previous value (JSON null stays a key with null, never SQL NULL)
+  if not public.set_budget_alert_month(a.prev, '2099-01') then raise exception 'FAIL 5.3: release failed'; end if;
+  select value into v from public.settings where id = 1;
+  if v is null or (v->>'budget_alert_sent_month') is distinct from a.prev or v - 'budget_alert_sent_month' <> a.rest then
+    raise exception 'FAIL 5.4: release left %', v;
+  end if;
+  if public.set_budget_alert_month('2099-02', '1999-01') then raise exception 'FAIL 5.5: CAS with a wrong expected value succeeded'; end if;
+  if has_function_privilege('anon', 'public.set_budget_alert_month(text, text)', 'execute')
+     or has_function_privilege('authenticated', 'public.set_budget_alert_month(text, text)', 'execute')
+     or not has_function_privilege('service_role', 'public.set_budget_alert_month(text, text)', 'execute') then
+    raise exception 'FAIL 5.6: set_budget_alert_month must be service_role only';
+  end if;
+end $$;
+
+-- ---------------------------------------------------------------- classes.name unique, auth_user_id_by_email
+do $$
+declare ok boolean := false;
+begin
+  begin
+    insert into public.classes (name) values ('PURGE 끝난반');
+  exception when unique_violation then ok := true;
+  end;
+  if not ok then raise exception 'FAIL 6.1: duplicate class name accepted'; end if;
+  if public.auth_user_id_by_email(' PURGE-E@Purge-Test.invalid ') is distinct from 'eeeeeeee-0000-4000-8000-00000000000e' then
+    raise exception 'FAIL 6.2: auth_user_id_by_email did not find E';
+  end if;
+  if public.auth_user_id_by_email('nobody@purge-test.invalid') is not null then
+    raise exception 'FAIL 6.3: auth_user_id_by_email found a missing user';
+  end if;
+  if has_function_privilege('anon', 'public.auth_user_id_by_email(text)', 'execute')
+     or has_function_privilege('authenticated', 'public.auth_user_id_by_email(text)', 'execute')
+     or not has_function_privilege('service_role', 'public.auth_user_id_by_email(text)', 'execute') then
+    raise exception 'FAIL 6.4: auth_user_id_by_email must be service_role only';
+  end if;
 end $$;
 
 select 'ALL PURGE CHECKS PASSED' as result;

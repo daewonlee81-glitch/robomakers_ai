@@ -4,7 +4,7 @@
 --        -f ../migrations/0002_hardening.sql -f ../migrations/0003_purge.sql -f rls_check.sql
 -- (purge_check.sql the same way, after 0003_purge.sql)
 -- Run as a role named postgres (owner of the migrated objects, like on Supabase).
--- Mirrors: roles anon/authenticated/service_role, auth.users + auth.uid() + sessions/refresh_tokens,
+-- Mirrors: roles anon/authenticated/service_role, auth.users + auth.uid() + auth.jwt() + sessions/refresh_tokens,
 -- a cron.schedule() stand-in for pg_cron, storage.buckets/
 -- objects/foldername()/protect_delete, and Supabase's default grants in public and storage.
 
@@ -51,6 +51,15 @@ create function auth.uid() returns uuid language sql stable as $$
   )::uuid
 $$;
 grant execute on function auth.uid() to anon, authenticated, service_role;
+
+-- same definition as Supabase's auth.jwt()
+create function auth.jwt() returns jsonb language sql stable as $$
+  select coalesce(
+    nullif(current_setting('request.jwt.claim', true), ''),
+    nullif(current_setting('request.jwt.claims', true), '')
+  )::jsonb
+$$;
+grant execute on function auth.jwt() to anon, authenticated, service_role;
 
 -- sessions / refresh tokens (the columns revoke_sessions() uses; same types and FK as live:
 -- refresh_tokens.user_id is varchar, session_id cascades from sessions)

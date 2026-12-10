@@ -27,11 +27,16 @@ export interface AdminDb {
   getStudent(id: string): Promise<AdminStudent | null>;
   /** a students row with this code exists. */
   codeExists(code: string): Promise<boolean>;
-  /** id of the class with this name; created when missing. */
+  /** id of the class with this name; created when missing (race-safe: classes.name is unique). */
   classIdByName(name: string): Promise<string>;
   /** confirmed auth user; 'exists' when the email is taken. */
   createAuthUser(email: string, password: string): Promise<{ id: string } | 'exists'>;
+  /** deleting the auth user cascades to the students row (and inventions/conversations). */
   deleteAuthUser(id: string): Promise<void>;
+  /** id of the auth user with this email (case-insensitive), else null (public.auth_user_id_by_email). */
+  authUserIdByEmail(email: string): Promise<string | null>;
+  /** add to purge_queue (figures removed by purge_storage); no-op when already queued. */
+  queuePurge(studentId: string): Promise<void>;
   /** 'exists' on a duplicate code / id; throws on any other error. */
   insertStudent(row: NewStudent): Promise<'ok' | 'exists'>;
   setPassword(userId: string, password: string): Promise<void>;
@@ -88,8 +93,13 @@ export function createSupabaseAdminDb(url: string, serviceKey: string): AdminDb 
         'findClass',
       ) as { id: string }[];
       if (found.length) return found[0].id;
-      const r = await sb.from('classes').insert({ name }).select('id').single();
-      return (check(r, 'createClass') as { id: string }).id;
+      // insert … on conflict (name) do nothing, then read whichever row won
+      check(
+        await sb.from('classes').upsert({ name }, { onConflict: 'name', ignoreDuplicates: true }),
+        'createClass',
+      );
+      const r = await sb.from('classes').select('id').eq('name', name).single();
+      return (check(r, 'findClass') as { id: string }).id;
     },
     async createAuthUser(email, password) {
       const { data, error } = await sb.auth.admin.createUser({ email, password, email_confirm: true });
@@ -106,6 +116,17 @@ export function createSupabaseAdminDb(url: string, serviceKey: string): AdminDb 
     async deleteAuthUser(id) {
       const { error } = await sb.auth.admin.deleteUser(id);
       if (error) throw new Error(`auth deleteUser: ${error.message}`);
+    },
+    async authUserIdByEmail(email) {
+      const r = await sb.rpc('auth_user_id_by_email', { p_email: email });
+      const id = check(r, 'authUserIdByEmail') as string | null;
+      return typeof id === 'string' && id ? id : null;
+    },
+    async queuePurge(studentId) {
+      check(
+        await sb.from('purge_queue').upsert({ student_id: studentId }, { onConflict: 'student_id', ignoreDuplicates: true }),
+        'queuePurge',
+      );
     },
     async insertStudent(row) {
       const r = await sb.from('students').insert({
