@@ -3,7 +3,7 @@ import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } from '../config.js';
 import {
   GRADE_LABEL, FEATURES, FEATURE_LABEL, MAX_ROWS, parseRows, pinsToTsv, createErrorText, formatUSD, formatKRW,
   budgetState, kstDayStart, todayUsage, groupCosts, parseLimitsInput, limitsText, settingsPatch, inventionView,
-  errorText, purgeMore, FLAG_SELECT, flagView,
+  errorText, purgeMore, FLAG_SELECT, flagView, GRADE_BUTTONS, parseGrade, nextCode, validateStudent, kstDateString,
 } from './model.js';
 
 const $ = (id) => document.getElementById(id);
@@ -151,6 +151,7 @@ async function loadStudents() {
   if (!r) { $('studentRows').replaceChildren(h('tr', {}, h('td', { colspan: 11, class: 'empty', text: LOAD_FAIL }))); loaded.delete('students'); return; }
   students = r.st; classes = r.cl; usage = todayUsage(r.msgs);
   renderStudents();
+  refreshAddForm();
 }
 
 function renderStudents() {
@@ -168,7 +169,7 @@ function renderStudents() {
         h('button', { type: 'button', class: 'btn s d', text: '삭제', onclick: () => deleteStudent(s) }))));
     return tr;
   });
-  $('studentRows').replaceChildren(...(rows.length ? rows : [h('tr', {}, h('td', { colspan: 11, class: 'empty', text: '아직 학생이 없어요. 「일괄 추가」로 만들어 보세요.' }))]));
+  $('studentRows').replaceChildren(...(rows.length ? rows : [h('tr', {}, h('td', { colspan: 11, class: 'empty', text: '아직 학생이 없어요. 위 「학생 추가」로 만들어 보세요.' }))]));
 }
 
 async function resetPin(s) {
@@ -217,6 +218,98 @@ async function deleteStudent(s) {
   if (!yes) return;
   if (await act('delete_student', { student_id: s.id }, '삭제했어요. 그림 파일은 설정 탭의 「보관 기간 지난 그림 정리」로 지워져요.')) await loadStudents();
 }
+
+
+// ---- one-student add card
+const APP_URL = 'https://ai.robomakers.co.kr';
+let addGrade = '';
+let addCodeEdited = false;
+let addBusy = false;
+let addSeq = 0;
+let addLast = null;
+const ADD_ERRS = { code: 'addCodeErr', nickname: 'addNickErr', class_name: 'addClassErr', grade: 'addGradeErr' };
+const clearAddErrs = () => { for (const id of Object.values(ADD_ERRS)) $(id).textContent = ''; };
+function setGrade(g) {
+  addGrade = g;
+  for (const b of $('addGrades').children) b.setAttribute('aria-pressed', String(b.textContent === g));
+}
+$('addGrades').replaceChildren(...GRADE_BUTTONS.map((g) => h('button', { type: 'button', class: 'btn', 'aria-pressed': 'false', text: g, onclick: () => setGrade(g) })));
+function refreshAddForm() {
+  $('addClassOptions').replaceChildren(...classes.map((c) => h('option', { value: c.name })));
+  if (!addCodeEdited && !addBusy && $('addResult').hidden) $('addCode').value = nextCode(students.map((s) => s.code));
+}
+$('addCode').addEventListener('input', (e) => {
+  const el = e.target;
+  const { selectionStart: a, selectionEnd: z } = el;
+  const up = el.value.toUpperCase();
+  if (up !== el.value) { el.value = up; el.setSelectionRange(a, z); }
+  addCodeEdited = true;
+});
+function showAddForm() {
+  addSeq++;
+  $('addResult').hidden = true;
+  $('addForm').hidden = false;
+  $('printCard').replaceChildren();
+  addLast = null;
+}
+function printCardFor(code, nickname, pin) {
+  const row = (k, v, cls) => [h('dt', { text: k }), h('dd', { text: v, class: cls })];
+  $('printCard').replaceChildren(h('div', { class: 'pc' },
+    h('img', { src: '/assets/logo.png', alt: '' }),
+    h('h2', { text: '로보메이커스 AI 도우미' }),
+    h('dl', {}, ...row('접속 주소', APP_URL), ...row('코드', code, 'pin'), ...row('별명', nickname), ...row('PIN', pin, 'pin')),
+    h('p', { text: 'PIN은 다른 사람에게 알려 주지 마세요' })));
+}
+async function submitAdd(e) {
+  e.preventDefault();
+  if (addBusy) return;
+  clearAddErrs();
+  const v = { code: $('addCode').value.trim().toUpperCase(), nickname: $('addNick').value.trim(), class_name: $('addClass').value.trim(), grade_group: parseGrade(addGrade) };
+  const errs = validateStudent(v);
+  const bad = Object.keys(errs);
+  if (bad.length) {
+    for (const k of bad) $(ADD_ERRS[k]).textContent = errs[k];
+    const f = { code: 'addCode', nickname: 'addNick', class_name: 'addClass', grade: addGrade ? null : 'addGrades' }[bad[0]];
+    if (f === 'addGrades') $('addGrades').firstElementChild?.focus(); else if (f) $(f).focus();
+    return;
+  }
+  addBusy = true;
+  $('addSubmit').disabled = true;
+  const r = await api('create_students', { rows: [v] });
+  addBusy = false;
+  $('addSubmit').disabled = false;
+  if (!r.ok) { say(r.error, true); return; }
+  const res = Array.isArray(r.data) ? r.data[0] : null;
+  if (!res?.pin) { $('addCodeErr').textContent = createErrorText(res?.error); return; }
+  const seq = ++addSeq;
+  addLast = { code: v.code, pin: res.pin };
+  $('addResCode').textContent = v.code;
+  $('addResPin').textContent = res.pin;
+  $('addNote').textContent = '';
+  $('addCopy').textContent = '복사';
+  printCardFor(v.code, v.nickname, res.pin);
+  $('addForm').hidden = true;
+  $('addResult').hidden = false;
+  addCodeEdited = false;
+  await loadStudents(); // new id for the consent call, next code, table
+  if (!$('addConsent').checked) return;
+  const created = students.find((s) => s.code === v.code);
+  const saved = created ? await api('set_consent', { student_id: created.id, consent_on: kstDateString() }) : { ok: false };
+  if (seq !== addSeq) return;
+  if (saved.ok) await loadStudents();
+  else $('addNote').textContent = '동의일을 저장하지 못했어요. 학생 표의 「동의일」에서 다시 저장해 주세요.';
+}
+$('addForm').addEventListener('submit', submitAdd);
+$('addCopy').addEventListener('click', async () => { if (addLast) $('addCopy').textContent = (await copyText(`${addLast.code}\t${addLast.pin}`)) ? '복사됨' : '복사하지 못했어요'; });
+$('addPrint').addEventListener('click', () => window.print());
+$('addNext').addEventListener('click', () => {
+  showAddForm();
+  $('addNick').value = '';
+  clearAddErrs();
+  addCodeEdited = false;
+  refreshAddForm();
+  $('addNick').focus();
+});
 
 // ---- bulk add
 let parsed = null;

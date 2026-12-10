@@ -24,7 +24,7 @@ const b = await chromium.launch({ executablePath: '/usr/bin/google-chrome' });
 const ctx = await b.newContext({ permissions: ['clipboard-read', 'clipboard-write'], viewport: { width: 1280, height: 900 } });
 const pg = await ctx.newPage();
 const errs = [];
-pg.on('console', (m) => { if ((m.type() === 'error' && !/Failed to load resource: the server responded with a status of (400|403)/.test(m.text())) || /Content Security Policy/.test(m.text())) errs.push(m.text()); });
+pg.on('console', (m) => { if ((m.type() === 'error' && !/Failed to load resource: the server responded with a status of (400|403|500)/.test(m.text())) || /Content Security Policy/.test(m.text())) errs.push(m.text()); });
 pg.on('pageerror', (e) => errs.push('pageerror ' + e.message));
 let dialogs = 0;
 pg.on('dialog', (d) => { dialogs++; d.dismiss(); });
@@ -42,7 +42,11 @@ await pg.route('**/functions/v1/admin', async (r) => {
   const J = (status, o) => r.fulfill({ status, headers: cors, contentType: 'application/json', body: JSON.stringify(o) });
   if (mode.forbidden) return J(403, { error: 'forbidden', message: '강사만 쓸 수 있어요.' });
   switch (body.action) {
-    case 'create_students': return J(200, body.rows.map((x, i) => (i === 1 ? { code: x.code, error: 'exists' } : { code: x.code, pin: '00' + (1234 + i) })));
+    case 'create_students':
+      if (mode.createError) return J(200, body.rows.map((x) => ({ code: x.code, error: mode.createError })));
+      if (mode.track) await pg.evaluate((rows) => window.__data.students.push(...rows.map((x) => ({ id: 'new-' + x.code, code: x.code, nickname: x.nickname, class_id: 'c1', grade_group: x.grade_group, role: 'student', active: true, consent_on: null, daily_limits: null }))), body.rows);
+      return J(200, body.rows.map((x, i) => (i === 1 ? { code: x.code, error: 'exists' } : { code: x.code, pin: '00' + (1234 + i) })));
+    case 'set_consent': return mode.consent500 ? J(500, { error: 'server', message: 'x' }) : J(200, { ok: true });
     case 'reset_pin': return J(200, { pin: '048213' });
     case 'update_settings': return mode.badSettings ? J(400, { error: 'bad_request', field: 'hours', message: '요청 내용이 올바르지 않아요.' }) : J(200, { settings: { ...body.patch, daily_limits: body.patch.daily_limits } });
     case 'purge_storage': mode.purges = (mode.purges ?? 0) + 1; return J(200, { students: mode.purges < 3 ? 20 : 4, removed: 5 });
@@ -57,6 +61,7 @@ await pg.goto(`${B}/admin/`);
 await pg.waitForSelector('#studentRows tr td:nth-child(2)');
 ok((await pg.textContent('h1')) === '로보메이커스 AI · 강사', 'header title');
 ok((await pg.$$('#studentRows tr')).length === 2, 'two students listed');
+ok((await pg.inputValue('#addCode')) === 'RM27-03', 'add card: suggested code is the next number');
 ok((await pg.textContent('#studentRows tr:first-child')).includes('<img'), 'nickname shown as text');
 ok((await pg.evaluate(() => window.__xss)) === undefined, 'no XSS from nickname');
 let t = (await pg.textContent('#studentRows tr:first-child')).replace(/\s+/g, ' ');
@@ -188,6 +193,71 @@ await pg.click('#purgeBtn');
 await pg.waitForFunction(() => document.getElementById('purgeOut').textContent.startsWith('끝났어요'));
 ok(sent.filter((s) => s.body.action === 'purge_storage').length === 3, 'purge repeated while full batches');
 ok((await pg.textContent('#purgeOut')).includes('44명'), 'purge totals (' + (await pg.textContent('#purgeOut')) + ')');
+
+// ---- one-student add card
+mode.track = true;
+await pg.click('#tab-students');
+const count = (a) => sent.filter((s) => s.body.action === a).length;
+const kstToday = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
+await pg.screenshot({ path: '/tmp/add-card.png' });
+await pg.click('#addSubmit');
+ok((await pg.textContent('#addNickErr')).includes('별명을 적어 주세요') && count('create_students') === 1, 'empty nickname: message beside field, no request (only the earlier bulk call)');
+await pg.fill('#addNick', '시험'); await pg.fill('#addClass', '시험반');
+await pg.click('#addGrades >> text=중2');
+ok((await pg.getAttribute('#addGrades >> text=중2', 'aria-pressed')) === 'true' && (await pg.$$('#addGrades [aria-pressed=true]')).length === 1, 'one grade pressed');
+await pg.fill('#addCode', 'rm27-03');
+ok((await pg.inputValue('#addCode')) === 'RM27-03', 'code uppercased as typed');
+await pg.dblclick('#addSubmit');
+await pg.waitForSelector('#addResult:not([hidden])');
+await pg.waitForTimeout(300);
+const cs = sent.filter((s) => s.body.action === 'create_students').at(-1).body;
+ok(count('create_students') === 2 && JSON.stringify(cs) === JSON.stringify({ action: 'create_students', rows: [{ code: 'RM27-03', nickname: '시험', class_name: '시험반', grade_group: 'middle' }] }), 'double click sends one create_students with the right body');
+const sc = sent.filter((s) => s.body.action === 'set_consent').at(-1).body;
+ok(sc.consent_on === kstToday && sc.student_id === 'new-RM27-03', 'set_consent with today (KST) for the new id');
+t = await pg.textContent('#addResult');
+ok(t.includes('RM27-03') && t.includes('001234') && t.includes('PIN은 지금 한 번만 보여요'), 'result shows code and PIN once');
+await pg.screenshot({ path: '/tmp/add-result.png' });
+await pg.click('#addCopy');
+ok((await pg.evaluate(() => navigator.clipboard.readText())) === 'RM27-03\t001234', 'copy code TAB PIN');
+await pg.evaluate(() => { window.__printed = 0; window.print = () => { window.__printed++; }; });
+await pg.click('#addPrint');
+ok((await pg.evaluate(() => window.__printed)) === 1, 'print button calls window.print');
+await pg.emulateMedia({ media: 'print' });
+ok(await pg.isVisible('#printCard') && await pg.isHidden('#studentTable'), 'print: card visible, student table hidden');
+t = await pg.textContent('#printCard');
+ok(t.includes('RM27-03') && t.includes('001234') && t.includes('https://ai.robomakers.co.kr') && t.includes('시험') && t.includes('PIN은 다른 사람에게 알려 주지 마세요'), 'print card content');
+await pg.screenshot({ path: '/tmp/add-print.png' });
+await pg.emulateMedia({ media: 'screen' });
+ok(await pg.isHidden('#printCard'), 'print card hidden on screen');
+await pg.click('#addNext');
+ok((await pg.inputValue('#addCode')) === 'RM27-04' && (await pg.inputValue('#addClass')) === '시험반' && (await pg.getAttribute('#addGrades >> text=중2', 'aria-pressed')) === 'true', 'next student: next code, class and grade kept');
+ok((await pg.inputValue('#addNick')) === '' && (await pg.evaluate(() => document.activeElement.id)) === 'addNick', 'nickname empty and focused');
+ok(((await pg.textContent('#printCard')) || '').trim() === '', 'print card PIN cleared');
+// duplicate code
+mode.createError = 'exists';
+const sc0 = count('set_consent');
+await pg.fill('#addNick', '중복');
+await pg.click('#addSubmit');
+await pg.waitForFunction(() => document.getElementById('addCodeErr').textContent !== '');
+ok((await pg.textContent('#addCodeErr')) === '이미 있는 코드예요' && count('set_consent') === sc0 && (await pg.inputValue('#addNick')) === '중복' && await pg.isHidden('#addResult'), 'exists: message beside code, no consent call, input kept');
+mode.createError = null;
+// consent save fails
+mode.consent500 = true;
+await pg.click('#addSubmit');
+await pg.waitForSelector('#addResult:not([hidden])');
+await pg.waitForFunction(() => document.getElementById('addNote').textContent.includes('동의일을 저장하지 못했어요'));
+ok((await pg.textContent('#addResult')).includes('001234'), 'consent failure: PIN still shown, notice shown');
+mode.consent500 = false;
+// consent unchecked
+await pg.click('#addNext');
+await pg.fill('#addNick', '무동의');
+await pg.uncheck('#addConsent');
+const sc1 = count('set_consent');
+await pg.click('#addSubmit');
+await pg.waitForSelector('#addResult:not([hidden])');
+await pg.waitForTimeout(300);
+ok(count('set_consent') === sc1, 'consent unchecked: no set_consent');
+mode.track = false;
 
 // 403
 mode.forbidden = true;

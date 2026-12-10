@@ -82,3 +82,28 @@ dialog{border:2px solid var(--brand);border-radius:16px;background:var(--card);c
 dialog::backdrop{background:#0008}
 dialog label{display:block;margin:6px 0}
 @media (max-width:700px){.grid{font-size:14px}}
+
+.frow{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:6px 0}
+.frow>label,.frow>.lbl{flex:0 0 3.5em;font-weight:700}
+.frow input{width:min(100%,16em)}
+.grades{display:flex;gap:6px;flex-wrap:wrap}
+.grades .btn{min-width:48px;padding:4px 10px}
+.grades .btn[aria-pressed=true]{background:var(--brand);border-color:var(--brand);color:var(--on-brand)}
+.ferr{color:var(--err);font-weight:700;font-size:14px}
+.ferr:empty{display:none}
+.chk{display:flex;gap:8px;align-items:center;margin:8px 0}
+.chk input{min-height:0;width:20px;height:20px}
+.big-pin{font-size:32px;margin:0 0 6px}
+#printCard{display:none}
+#printCard .pc{border:3px solid #000;border-radius:16px;padding:24px;max-width:420px;margin:0 auto;text-align:center;color:#000}
+#printCard .pc img{height:64px;width:auto}
+#printCard .pc h2{color:#000;margin:8px 0}
+#printCard .pc dl{margin:16px 0;text-align:left;display:grid;grid-template-columns:5em 1fr;gap:6px 10px}
+#printCard .pc dt{font-weight:700}
+#printCard .pc dd{margin:0;overflow-wrap:anywhere}
+#printCard .pc .pin{font-size:28px}
+@media print{
+  body{background:none;min-height:0}
+  body>*:not(#printCard){display:none!important}
+  #printCard{display:block!important}
+}

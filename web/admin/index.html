@@ -29,12 +29,34 @@
   <section role="tabpanel" id="panel-students" aria-labelledby="tab-students" class="panel">
     <div class="bar-row">
       <h2>학생</h2>
-      <button type="button" class="btn b" id="bulkToggle" aria-expanded="false" aria-controls="bulk">일괄 추가</button>
+      <button type="button" class="btn b" id="bulkToggle" aria-expanded="false" aria-controls="bulk">여러 명 붙여넣기</button>
       <button type="button" class="btn" id="studentsReload">새로고침</button>
     </div>
+    <div class="card" id="addCard">
+      <h3>학생 추가</h3>
+      <form id="addForm" novalidate>
+        <div class="frow"><label for="addCode">코드</label><input id="addCode" autocomplete="off" spellcheck="false" maxlength="20"><span class="ferr" id="addCodeErr" role="alert"></span></div>
+        <div class="frow"><label for="addNick">별명</label><input id="addNick" autocomplete="off" maxlength="40"><span class="ferr" id="addNickErr" role="alert"></span></div>
+        <div class="frow"><label for="addClass">반</label><input id="addClass" list="addClassOptions" autocomplete="off" maxlength="60"><datalist id="addClassOptions"></datalist><span class="ferr" id="addClassErr" role="alert"></span></div>
+        <div class="frow"><span class="lbl" id="addGradeLbl">학년</span><span class="grades" id="addGrades" role="group" aria-labelledby="addGradeLbl"></span><span class="ferr" id="addGradeErr" role="alert"></span></div>
+        <label class="chk"><input type="checkbox" id="addConsent" checked> 보호자 동의서 받음 (오늘 날짜로 저장)</label>
+        <div class="bar-row end"><button type="submit" class="btn b" id="addSubmit">만들기</button></div>
+      </form>
+      <div id="addResult" hidden>
+        <p class="hint">코드</p><p class="pin big-pin" id="addResCode"></p>
+        <p class="hint">PIN</p><p class="pin big-pin" id="addResPin"></p>
+        <p class="alert">PIN은 지금 한 번만 보여요</p>
+        <p class="alert" id="addNote" role="status"></p>
+        <div class="bar-row">
+          <button type="button" class="btn" id="addCopy">복사</button>
+          <button type="button" class="btn" id="addPrint">로그인 카드 인쇄</button>
+          <button type="button" class="btn b" id="addNext">다음 학생 추가</button>
+        </div>
+      </div>
+    </div>
     <div class="card" id="bulk" hidden>
-      <h3>일괄 추가</h3>
-      <p class="hint">스프레드시트에서 <b>코드 · 별명 · 반 · 학년군</b> 순서로 복사해 붙여 넣어요. (탭 또는 쉼표, 한 번에 60명까지) 학년군은 초등/중등/고등.</p>
+      <h3>여러 명 붙여넣기</h3>
+      <p class="hint">스프레드시트에서 <b>코드 · 별명 · 반 · 학년군</b> 순서로 복사해 붙여 넣어요. (탭 또는 쉼표, 한 번에 60명까지) 학년군은 초등/중등/고등. 띄어쓰기로 나눠도 되고, 학년은 초5·중2처럼 적어도 돼요.</p>
       <label class="sr" for="bulkText">붙여 넣을 학생 목록</label>
       <textarea id="bulkText" rows="6" placeholder="RM27-01&#9;바나나&#9;월요일 A반&#9;초등"></textarea>
       <div class="bar-row">
@@ -138,6 +160,7 @@
     </div>
   </form>
 </dialog>
+<section id="printCard" aria-hidden="true"></section>
 <script type="module" src="/admin/admin.js"></script>
 </body>
 </html>
