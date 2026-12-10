@@ -24,8 +24,8 @@ const D = window.__data = {
     { id: 12, conversation_id: 'v1', role: 'internal', content: 'ok', blocked: false },
   ],
   flags: [
-    { id: 7, direction: 'input', reason: '<u>욕설</u>', reviewed: false, created_at: day(), students: { code: 'RM27-01' } },
-    { id: 8, direction: 'output', reason: '옛날', reviewed: true, created_at: day(), students: null },
+    { id: 7, direction: 'input', reason: '<u>욕설</u>', reviewed: false, created_at: day(), students: { code: 'RM27-01' }, messages: { content: '<img src=x onerror=window.__xss=3>나쁜 첫 글', feature: 'robot_chat', created_at: day() } },
+    { id: 8, direction: 'output', reason: '옛날', reviewed: true, created_at: day(), students: null, messages: null },
   ],
 };
 function q(table) {

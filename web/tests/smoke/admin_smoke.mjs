@@ -49,6 +49,7 @@ await pg.route('**/functions/v1/admin', async (r) => {
     default: return J(200, { ok: true });
   }
 });
+const T_flagSelect = () => pg.evaluate(() => window.__t.queries.some(([tb, f]) => tb === 'flags' && f.some((x) => x[0] === 'select' && /messages\(content,feature,created_at\)/.test(x[1]))));
 const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) process.exitCode = 1; };
 const last = () => sent.at(-1)?.body;
 
@@ -157,6 +158,11 @@ await pg.click('#tab-flags');
 await pg.waitForSelector('#flagRows tr td:nth-child(2)');
 t = await pg.textContent('#flagRows');
 ok(t.includes('<u>욕설</u>') && t.includes('RM27-01') && t.includes('입력') && t.includes('답변'), 'flags as text');
+ok(await T_flagSelect(), 'flags query embeds messages(content,feature,created_at)');
+t = await pg.textContent('#flagRows tr:first-child');
+ok(t.includes('<img src=x onerror=window.__xss=3>나쁜 첫 글') && t.includes('로봇 질문'), 'flagged message content + feature shown as text');
+ok((await pg.evaluate(() => window.__xss)) === undefined, 'no XSS from flagged content');
+ok((await pg.textContent('#flagRows tr:nth-child(2) .flag-text')) === '(내용 없음)', 'flag without message');
 await pg.click('#flagRows button');
 await pg.waitForTimeout(200);
 ok(last().action === 'review_flag' && last().flag_id === 7, 'review_flag');

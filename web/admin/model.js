@@ -176,6 +176,22 @@ export function inventionView(row) {
   return { title: row.title || d.title || '', steps };
 }
 
+export const FLAG_SELECT = 'id,direction,reason,reviewed,created_at,students(code),messages(content,feature,created_at)';
+
+/** flags row (with embedded students/messages via flags.message_id) → what the 차단 기록 row shows. All plain text. */
+export function flagView(f) {
+  const m = f?.messages && typeof f.messages === 'object' && !Array.isArray(f.messages) ? f.messages : null;
+  const content = typeof m?.content === 'string' ? m.content : '';
+  return {
+    code: f?.students?.code ?? '(삭제된 학생)',
+    direction: f?.direction === 'input' ? '입력' : '답변',
+    feature: m?.feature ? (FEATURE_LABEL[m.feature] ?? m.feature) : '-',
+    content: content || '(내용 없음)',
+    hasContent: !!content,
+    reason: String(f?.reason ?? ''),
+  };
+}
+
 export function errorText(status, body) {
   if (status === 403) return '강사 계정으로 로그인해 주세요';
   if (body && typeof body.message === 'string' && body.message) return body.message;

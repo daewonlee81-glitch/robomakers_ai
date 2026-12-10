@@ -72,6 +72,30 @@ export const kws = (st) => String(st.kw || '').split(/[\s,]+/).filter(Boolean);
 
 export const freshState = (base) => JSON.parse(JSON.stringify(base));
 
+const deepFreeze = (o) => {
+  for (const v of Object.values(o)) if (v && typeof v === 'object') deepFreeze(v);
+  return Object.freeze(o);
+};
+const FORM_BLANK = deepFreeze(freshState(BLANK));
+
+// 예시 작품을 보는 동안 입력 칸은 비어 있음 (예시 글은 미리보기와 ‘예시 문장 보기’에만 보임).
+export const formState = (st) => (st?.sample ? FORM_BLANK : st);
+
+// 고친 내용 적용. 예시 작품을 보는 중이면 예시를 버리고 빈 노트(BLANK)에서 이 한 번의 고침만 적용함:
+// 예시 글과 예시 이름·학교는 학생 작품(서버·localStorage)으로 넘어가지 않음. 보던 단계(at)는 그대로.
+// 돌려줌 { st, fresh }: fresh = 새 작품으로 바뀜 (새 id 를 써야 함).
+export function applyEdit(cur, fn) {
+  if (!cur?.sample) {
+    fn(cur);
+    return { st: cur, fresh: false };
+  }
+  const next = freshState(BLANK);
+  next.at = STEPS.some((x) => x.id === cur.at) ? cur.at : 'info';
+  fn(next);
+  next.sample = false;
+  return { st: next, fresh: true };
+}
+
 export const stepIndex = (st) => Math.max(0, STEPS.findIndex((x) => x.id === st.at));
 
 export function filled(st, i) {

@@ -20,6 +20,8 @@ deno test --allow-env supabase/functions/
 node --test web/tests/*.test.mjs
 node web/tests/smoke/robot_smoke.mjs
 node web/tests/smoke/admin_smoke.mjs
+node web/tests/smoke/login_smoke.mjs
+node web/tests/smoke/invent_smoke.mjs
 ```
 
 스모크는 Playwright와 `/usr/bin/google-chrome`이 필요합니다(자세한 내용은 `web/tests/smoke/README.md`).

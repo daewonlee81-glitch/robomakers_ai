@@ -18,11 +18,18 @@
       <form id="login-form" autocomplete="off">
         <label for="code">학생 코드</label>
         <input id="code" name="code" type="text" autocapitalize="characters" autocomplete="username" spellcheck="false" required>
-        <label for="pin">비밀번호 (6자리 숫자)</label>
-        <input id="pin" name="pin" type="password" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="current-password" required>
+        <label for="pin">비밀번호 (6자리 이상 숫자)</label>
+        <input id="pin" name="pin" type="password" inputmode="numeric" pattern="[0-9]{6,20}" maxlength="20" autocomplete="current-password" title="비밀번호 6자리 이상 숫자" required>
         <p id="login-error" class="error" role="alert"></p>
         <button id="login-btn" class="btn" type="submit">들어가기</button>
       </form>
+    </section>
+
+    <section id="resume-card" class="card hidden">
+      <h2>이 컴퓨터에 로그인되어 있어요</h2>
+      <p>내 계정이 맞으면 이어서 하고, 아니면 다른 학생으로 로그인해요.</p>
+      <button id="resume-btn" class="btn" type="button">이어서 하기</button>
+      <button id="switch-btn" class="btn alt" type="button">다른 학생으로 로그인</button>
     </section>
 
     <section id="rules-card" class="card hidden">

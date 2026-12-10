@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   STEPS, SAMPLE, BLANK, AI_STEPS, freshState, privateKey, splitPrivate, savePayload,
   stateFromRow, isConflict, figurePath, sumSheet, sheet, fileHtml, plain, md,
-  remainingText, meterPct, filled, fileName, HAND,
+  remainingText, meterPct, filled, fileName, HAND, applyEdit, formState,
 } from '../invent/model.js';
 
 const filledState = () => Object.assign(freshState(BLANK), {
@@ -274,4 +274,62 @@ test('queue: load stop blocks saving; guard passes only if nothing was edited', 
   await q.flush();
   assert.equal(calls.length, 0);
   assert.equal(await q.settle(), false);
+});
+
+// ---- 예시 작품에서 첫 입력 (Important #5) ----
+
+test('first edit on the SAMPLE starts a BLANK notebook with only that edit', () => {
+  const sample = freshState(SAMPLE);
+  sample.at = 'motive';
+  const r = applyEdit(sample, (s) => { s.title = '내 발명'; });
+  assert.equal(r.fresh, true);
+  assert.equal(r.st.sample, false);
+  assert.equal(r.st.title, '내 발명');
+  assert.equal(r.st.at, 'motive'); // stays on the step being edited
+  const { title, at, sample: _s, ...rest } = r.st;
+  const { title: _t, at: _a, sample: _b, ...blankRest } = BLANK;
+  assert.deepEqual(rest, blankRest); // no example paragraph survives
+  for (const k of ['sMotive', 'idea', 'motive', 'purpose', 'origin', 'content', 'process', 'effect', 'refs', 'verdict', 'kw']) {
+    assert.equal(r.st[k], '', k);
+  }
+  assert.deepEqual(r.st.prior, []);
+  // the example's private fields are not carried over (nothing to write to localStorage)
+  assert.deepEqual(splitPrivate(r.st).priv, { name: '', school: '' });
+  // what would be saved contains only the student's edit
+  const p = savePayload('i-new', r.st, null);
+  assert.equal(p.p_title, '내 발명');
+  assert.equal(JSON.stringify(p.p_data).includes('화분'), false);
+  // the sample itself is untouched
+  assert.equal(SAMPLE.title, '물 줄 때를 알려 주는 똑똑한 화분 받침');
+});
+
+test('first edit of a private field on the SAMPLE keeps only what the student typed', () => {
+  const r = applyEdit(freshState(SAMPLE), (s) => { s.name = '이'; });
+  assert.deepEqual(splitPrivate(r.st).priv, { name: '이', school: '' });
+  assert.equal(r.st.title, '');
+});
+
+test('edits on the student\'s own work apply in place', () => {
+  const own = Object.assign(freshState(BLANK), { title: 'a' });
+  const r = applyEdit(own, (s) => { s.motive = '동기'; });
+  assert.equal(r.fresh, false);
+  assert.equal(r.st, own);
+  assert.equal(own.motive, '동기');
+  assert.equal(own.title, 'a');
+});
+
+test('a structural edit (add prior row) on the SAMPLE does not keep the example rows', () => {
+  const r = applyEdit(freshState(SAMPLE), (s) => s.prior.push({ no: '', name: '', diff: '' }));
+  assert.equal(r.st.prior.length, 1);
+  assert.equal(r.st.prior[0].name, '');
+});
+
+test('formState: the SAMPLE shows blank inputs, own work shows itself; blank form cannot be mutated', () => {
+  const f = formState(freshState(SAMPLE));
+  assert.equal(f.title, '');
+  assert.equal(f.name, '');
+  assert.deepEqual(f.prior, []);
+  assert.throws(() => { 'use strict'; f.prior.push(1); });
+  const own = freshState(BLANK);
+  assert.equal(formState(own), own);
 });

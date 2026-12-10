@@ -75,6 +75,7 @@ legend{font-weight:700;padding:0 6px}
 .m.user{background:var(--blue);color:var(--blueink);align-self:flex-end}
 .m.assistant{background:var(--grid);align-self:flex-start}
 .m.blocked{opacity:.5;font-style:italic}
+.flag-text{min-width:16em;max-width:40em;max-height:12em;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
 .m.blocked::before{content:"차단됨 · ";font-weight:700;color:var(--coral)}
 dialog{border:2px solid var(--blue);border-radius:16px;background:var(--card);color:var(--ink);padding:20px;max-width:min(92vw,480px);width:100%}
 dialog::backdrop{background:#0008}

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   parseGrade, parseRows, MAX_ROWS, pinsToTsv, formatKRW, formatUSD, budgetState,
   kstDayStart, kstMonthStart, kstMonthOf, todayUsage, groupCosts, parseLimitsInput, limitsText,
-  settingsPatch, inventionView, errorText, purgeMore,
+  settingsPatch, inventionView, errorText, purgeMore, FLAG_SELECT, flagView,
 } from '../admin/model.js';
 
 test('parseGrade accepts Korean and English', () => {
@@ -137,4 +137,25 @@ test('purgeMore', () => {
   assert.equal(purgeMore({ students: 20, removed: 3 }), true);
   assert.equal(purgeMore({ students: 5, removed: 3 }), false);
   assert.equal(purgeMore(null), false);
+});
+
+test('flags query embeds the flagged message through flags.message_id', () => {
+  assert.match(FLAG_SELECT, /messages\(content,feature,created_at\)/);
+  assert.match(FLAG_SELECT, /students\(code\)/);
+});
+
+test('flagView shows the flagged text with the feature label', () => {
+  const v = flagView({ direction: 'input', reason: '욕설', students: { code: 'RM27-01' }, messages: { content: '<b>나쁜 말</b>', feature: 'robot_chat' } });
+  assert.deepEqual(v, { code: 'RM27-01', direction: '입력', feature: '로봇 질문', content: '<b>나쁜 말</b>', hasContent: true, reason: '욕설' });
+  const o = flagView({ direction: 'output', reason: 'x', students: null, messages: { content: '답', feature: 'invent' } });
+  assert.equal(o.direction, '답변');
+  assert.equal(o.feature, '발명 노트');
+  assert.equal(o.code, '(삭제된 학생)');
+});
+
+test('flagView without a message (deleted / null message_id)', () => {
+  const v = flagView({ direction: 'input', reason: 'r', students: { code: 'A' }, messages: null });
+  assert.equal(v.content, '(내용 없음)');
+  assert.equal(v.hasContent, false);
+  assert.equal(v.feature, '-');
 });

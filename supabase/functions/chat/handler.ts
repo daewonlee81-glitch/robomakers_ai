@@ -143,6 +143,14 @@ function cappedHistory(summary: string | null, recent: HistMsg[], text: string):
 
 const short = (s: string, n = 120) => ([...s].length > n ? [...s].slice(0, n).join('') + '…' : s);
 
+export const EXCERPT_CHARS = 80;
+/** Teacher alert excerpt: PII-masked, whitespace collapsed, at most `n` characters (… included). */
+export function excerpt(text: string, n = EXCERPT_CHARS): string {
+  const t = maskPII(text).text.replace(/\s+/g, ' ').trim();
+  const chars = [...t];
+  return chars.length > n ? chars.slice(0, n - 1).join('') + '…' : t;
+}
+
 function warn(what: string, e: unknown) {
   console.warn(`chat: ${what}: ${(e as Error)?.message ?? e}`);
 }
@@ -213,6 +221,7 @@ export function createHandler(deps: HandlerDeps): (req: Request) => Promise<Resp
     let inputChars: number;
     let storedText: string; // masked; goes to messages.content
     let moderationText: string; // masked; everything student-written that is sent to Claude
+    let flaggedText: string; // masked; stored on a blocked input row so the teacher sees what was checked
     let inventData: InventionData | null = null;
     let conv: { id: string; summary: string | null; summarized_upto: number } | null = null;
     if (body.feature === 'invent') {
@@ -224,7 +233,9 @@ export function createHandler(deps: HandlerDeps): (req: Request) => Promise<Resp
       // gate on everything student-written that goes out: the step part + the (clipped) title/idea context
       inputChars = inventStudentPart(body.stepId, rawData).length + inventContextPart(body.stepId, rawData).length;
       storedText = inventStudentPart(body.stepId, inventData);
-      moderationText = [inventContextPart(body.stepId, inventData), storedText].filter(Boolean).join('\n\n');
+      const context = inventContextPart(body.stepId, inventData);
+      moderationText = [context, storedText].filter(Boolean).join('\n\n');
+      flaggedText = [storedText, context && `[작품 맥락]\n${context}`].filter(Boolean).join('\n\n');
     } else {
       if (body.conversationId) {
         conv = await db.getConversation(body.conversationId, uid);
@@ -233,6 +244,7 @@ export function createHandler(deps: HandlerDeps): (req: Request) => Promise<Resp
       inputChars = body.text.length;
       storedText = maskPII(body.text).text;
       moderationText = storedText;
+      flaggedText = storedText;
     }
 
     // 5. gate: length, hours, budget, daily limit
@@ -273,12 +285,12 @@ export function createHandler(deps: HandlerDeps): (req: Request) => Promise<Resp
       await recordInternal(base(), 'moderation', short(`input: ${v.flag ? `flag ${v.reason}` : 'ok'}`), haiku, v.usage)
         .catch((e) => warn('record input moderation', e));
       if (v.flag) {
-        const userId = await db.insertMessage({ ...base(), feature, role: 'user', content: storedText, blocked: true });
+        const userId = await db.insertMessage({ ...base(), feature, role: 'user', content: flaggedText, blocked: true });
         await db.insertFlag({ student_id: uid, message_id: userId, direction: 'input', reason: v.reason || 'flag' });
         deps.waitUntil(
           (async () => {
             await deps.notify(
-              `[로보메이커스 AI] 입력 차단\n학생: ${student.code}\n기능: ${FEATURE_LABEL[feature]}\n이유: ${short(v.reason || '-')}`,
+              `[로보메이커스 AI] 입력 차단\n학생: ${student.code}\n기능: ${FEATURE_LABEL[feature]}\n이유: ${short(v.reason || '-')}\n내용: ${excerpt(flaggedText)}`,
             ).catch((e) => warn('notify', e));
             await budgetCheck(settings).catch((e) => warn('budget', e));
           })(),
@@ -416,7 +428,7 @@ export function createHandler(deps: HandlerDeps): (req: Request) => Promise<Resp
             await db.insertFlag({ student_id: uid, message_id: assistantId, direction: 'output', reason: v.reason || 'flag' })
               .catch((e) => warn('output flag', e));
             await Promise.resolve(deps.notify(
-              `[로보메이커스 AI] 답변 검사에 걸림 (학생 화면에는 이미 보임)\n학생: ${student.code}\n기능: ${FEATURE_LABEL[feature]}\n이유: ${short(v.reason || '-')}`,
+              `[로보메이커스 AI] 답변 검사에 걸림 (학생 화면에는 이미 보임)\n학생: ${student.code}\n기능: ${FEATURE_LABEL[feature]}\n이유: ${short(v.reason || '-')}\n내용: ${excerpt(r.text)}`,
             )).catch((e) => warn('notify', e));
           }
         }

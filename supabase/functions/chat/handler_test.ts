@@ -1,5 +1,5 @@
 import { assert, assertEquals, assertStringIncludes } from 'jsr:@std/assert@1';
-import { createHandler, type HandlerDeps } from './handler.ts';
+import { createHandler, excerpt, type HandlerDeps } from './handler.ts';
 import type { ConversationRow, Db, FlagInsert, GateFeature, MessageInsert, StudentRow } from '../_shared/db.ts';
 import { DEFAULT_SETTINGS, type Settings, type Usage } from '../_shared/types.ts';
 import type { CallOpts, StreamOpts } from '../_shared/anthropic.ts';
@@ -518,6 +518,8 @@ Deno.test('blocked input → 422, user row blocked, input flag, teacher notified
   assertEquals(t.db.flags[0].reason, '폭력');
   assertEquals(t.notes.length, 1);
   assertStringIncludes(t.notes[0], 'TEST-01');
+  assertStringIncludes(t.notes[0], '\n내용: 나쁜 말'); // R15: the teacher sees what was blocked
+  assertEquals(user[0].content, '나쁜 말');
   // blocked request does not use up the daily count; moderation cost is recorded
   assertEquals(await t.db.usageToday(STUDENT_ID, 'robot_chat'), 0);
   const mod = t.db.rows('internal');
@@ -541,6 +543,31 @@ Deno.test('flagged output → output flag + notify, answer still delivered', asy
   assertEquals(t.db.flags[0].message_id, t.db.rows('assistant')[0].id);
   assertEquals(t.notes.length, 1);
   assertStringIncludes(t.notes[0], 'TEST-01');
+  assertStringIncludes(t.notes[0], '\n내용: 위험한 답'); // R15: excerpt of the flagged answer
+});
+
+Deno.test('R15 alert excerpt: masked, one line, at most 80 characters', async () => {
+  const long = '나쁜 말 010-1234-5678\n' + '가'.repeat(200);
+  const t = setup({ moderation: (s) => s.includes('나쁜') ? { flag: true, reason: '폭력' } : { flag: false, reason: '' } });
+  const res = await t.handler(post({ feature: 'robot_chat', text: long }));
+  assertEquals(res.status, 422);
+  await res.body?.cancel();
+  await t.drain();
+  const line = t.notes[0].split('\n').find((l) => l.startsWith('내용: '))!;
+  const ex = line.slice('내용: '.length);
+  assertEquals([...ex].length, 80);
+  assert(ex.endsWith('…'));
+  assert(!ex.includes('010-1234-5678'));
+  assertStringIncludes(ex, '나쁜 말 [가림] 가');
+  // the full (masked) text is kept on the blocked row for the admin 차단 기록 tab
+  assertStringIncludes(t.db.rows('user')[0].content, '가'.repeat(200));
+});
+
+Deno.test('excerpt(): masks PII in answers too, collapses whitespace, short text unchanged', () => {
+  assertEquals(excerpt('  짧은\n\n글  '), '짧은 글');
+  assertEquals(excerpt('메일 a@b.co 로 보내'), '메일 [가림] 로 보내');
+  assertEquals([...excerpt('x'.repeat(81))].length, 80);
+  assertEquals(excerpt('x'.repeat(80)), 'x'.repeat(80));
 });
 
 Deno.test('moderation failure is fail-open and records no extra row', async () => {
@@ -746,6 +773,13 @@ Deno.test('invent: flagged text in the idea (context) → blocked', async () => 
   await t.drain();
   assertEquals(t.streamCalls.length, 0);
   assertEquals(t.db.flags[0].direction, 'input');
+  // the blocked row shows the teacher the step text and the context that was checked with it
+  const row = t.db.rows('user')[0];
+  assertEquals(row.blocked, true);
+  assertStringIncludes(row.content, '평범한 동기');
+  assertStringIncludes(row.content, '[작품 맥락]');
+  assertStringIncludes(row.content, '나쁜 아이디어');
+  assertStringIncludes(t.notes[0], '내용: 평범한 동기 [작품 맥락]');
 });
 
 Deno.test('invent: malformed stored data (prior not an array, data not an object) → 200', async () => {

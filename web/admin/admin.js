@@ -3,7 +3,7 @@ import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } from '../config.js';
 import {
   GRADE_LABEL, FEATURES, FEATURE_LABEL, MAX_ROWS, parseRows, pinsToTsv, createErrorText, formatUSD, formatKRW,
   budgetState, kstDayStart, todayUsage, groupCosts, parseLimitsInput, limitsText, settingsPatch, inventionView,
-  errorText, purgeMore,
+  errorText, purgeMore, FLAG_SELECT, flagView,
 } from './model.js';
 
 const $ = (id) => document.getElementById(id);
@@ -353,15 +353,20 @@ $('costReload').addEventListener('click', loadCost);
 // ====================================================== 차단 기록
 async function loadFlags() {
   const rows = await guard(async () => {
-    const { data, error } = await sb.from('flags').select('id,direction,reason,reviewed,created_at,students(code)').order('created_at', { ascending: false }).limit(200);
+    // 걸린 글 자체도 함께 (flags.message_id → messages): 새 대화의 첫 글이나 발명 노트 글은 대화 탭에 안 보이므로
+    const { data, error } = await sb.from('flags').select(FLAG_SELECT).order('created_at', { ascending: false }).limit(200);
     if (error) throw new Error('q');
     return data ?? [];
   });
   if (!rows) { loaded.delete('flags'); return; }
-  $('flagRows').replaceChildren(...(rows.length ? rows.map((f) => h('tr', { class: f.reviewed ? 'off' : '' },
-    td(fmtTime(f.created_at)), td(f.students?.code ?? '(삭제된 학생)'), td(f.direction === 'input' ? '입력' : '답변'), td(f.reason),
-    h('td', {}, f.reviewed ? h('span', { text: '확인함' }) : h('button', { type: 'button', class: 'btn s', text: '확인함', onclick: async () => { if (await act('review_flag', { flag_id: f.id }, '확인했어요')) loadFlags(); } }))))
-    : [h('tr', {}, h('td', { colspan: 5, class: 'empty', text: '차단 기록이 없어요.' }))]));
+  $('flagRows').replaceChildren(...(rows.length ? rows.map((f) => {
+    const v = flagView(f);
+    return h('tr', { class: f.reviewed ? 'off' : '' },
+      td(fmtTime(f.created_at)), td(v.code), td(v.direction), td(v.feature),
+      h('td', {}, h('div', { class: `flag-text${v.hasContent ? '' : ' empty'}`, text: v.content })), td(v.reason),
+      h('td', {}, f.reviewed ? h('span', { text: '확인함' }) : h('button', { type: 'button', class: 'btn s', text: '확인함', onclick: async () => { if (await act('review_flag', { flag_id: f.id }, '확인했어요')) loadFlags(); } })));
+  })
+    : [h('tr', {}, h('td', { colspan: 7, class: 'empty', text: '차단 기록이 없어요.' }))]));
 }
 $('flagsReload').addEventListener('click', loadFlags);
 

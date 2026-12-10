@@ -2,6 +2,7 @@ import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } from './config.js';
 import { parseSSE } from './sse.js';
 import { consumeChat } from './stream.js';
+import { clearOnLogout, createIdleWatch, markActive } from './session.js';
 
 export { parseSSE };
 
@@ -24,10 +25,42 @@ export async function login(code, pin) {
     password: String(pin ?? ''),
   });
   if (error) throw new Error(LOGIN_FAIL);
+  markActive(localStorage); // 새로 들어온 학생: 앞사람의 오래된 입력 시각으로 바로 나가지 않게
 }
 
+// 나가기: 세션을 끊고, 이 브라우저에 남은 발명 노트 이름·학교(rm-invent-private-*)도 지움.
 export async function logout() {
-  await sb.auth.signOut();
+  try {
+    await sb.auth.signOut();
+  } finally {
+    clearOnLogout(localStorage);
+  }
+}
+
+// 60분 동안 어떤 화면에서도 입력이 없으면 나가기 → 첫 화면. 페이지마다 한 번만 켬.
+// true = 이미 60분이 지나 나가는 중.
+let idleOn = false;
+export function startIdleLogout() {
+  if (idleOn) return false;
+  idleOn = true;
+  const watch = createIdleWatch({
+    storage: localStorage,
+    onIdle: async () => {
+      try { await logout(); } catch { /* 이미 끊김 */ }
+      location.href = '/';
+    },
+  });
+  if (watch.check()) return true; // 마지막 입력이 이미 60분 전
+  watch.touch(true);
+  const touch = () => watch.touch();
+  for (const ev of ['pointerdown', 'keydown', 'input', 'wheel', 'touchstart', 'scroll']) {
+    window.addEventListener(ev, touch, { capture: true, passive: true });
+  }
+  setInterval(() => watch.check(), 60 * 1000);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') watch.check();
+  });
+  return false;
 }
 
 export async function loadOwnStudent() {
@@ -35,7 +68,7 @@ export async function loadOwnStudent() {
   if (!session) return null;
   const { data, error } = await sb
     .from('students')
-    .select('id, nickname, grade_group, role, active')
+    .select('id, code, nickname, grade_group, role, active')
     .eq('id', session.user.id)
     .maybeSingle();
   if (error || !data) return null;
@@ -56,6 +89,7 @@ export async function requireStudent() {
   const inAdmin = location.pathname.startsWith('/admin/');
   if (row.role === 'teacher' && !inAdmin) return away('/admin/');
   if (row.role !== 'teacher' && inAdmin) return away('/');
+  if (startIdleLogout()) return new Promise(() => {}); // 자리 비움으로 나가는 중
   return row;
 }
 

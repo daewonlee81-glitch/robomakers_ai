@@ -1,6 +1,6 @@
 import { sb, requireStudent, chatStream, aiBanner, logout } from '../app.js';
 import {
-  FIELDS, STEPS, WIN, LEARN, CRIT, SAMPLE, BLANK, AI_STEPS, esc, len, kws, freshState, stepIndex,
+  FIELDS, STEPS, WIN, LEARN, CRIT, SAMPLE, BLANK, AI_STEPS, esc, len, kws, freshState, stepIndex, formState, applyEdit,
   filled as filledIn, meterPct, privateKey, splitPrivate, savePayload, stateFromRow,
   createSaveQueue, figurePath, sumSheet, sheet, fileHtml, plain, md, fileName, remainingText,
 } from './model.js';
@@ -60,8 +60,14 @@ function writePrivate() {
   }
 }
 
-function edited() {
-  if (st.sample) st.sample = false;
+// 고친 내용을 st 에 적용. 예시 작품을 보던 중이면 빈 새 노트(새 id)로 바꾼 뒤 이 고침만 적용함.
+function edit(fn) {
+  const r = applyEdit(st, fn);
+  if (r.fresh) {
+    id = crypto.randomUUID();
+    ai = {};
+  }
+  st = r.st;
 }
 
 function save() {
@@ -176,6 +182,7 @@ const FIG_STOPPED = '저장이 멈춰 있어요. 먼저 새로 불러와 주세�
 
 async function attach(key, file) {
   if (q.stopReason) return toast(FIG_STOPPED);
+  if (st.sample) edit(() => {}); // 예시 작품이면 먼저 빈 새 노트로 (그림 경로가 새 id 아래에 가도록)
   const forId = id;
   const blob = await resize(file);
   if (id !== forId) return; // 그새 새 작품으로 바뀜: 옛 작품 그림을 덮어쓰지 않음
@@ -184,8 +191,7 @@ async function attach(key, file) {
   if (error) throw error;
   urlCache.delete(path);
   if (id !== forId) return;
-  edited();
-  st[key] = path;
+  edit((s) => { s[key] = path; });
   save();
   step();
 }
@@ -199,8 +205,7 @@ async function detach(key) {
   if (error) return toast('그림을 빼지 못했어요');
   urlCache.delete(path);
   if (id !== forId) return;
-  edited();
-  st[key] = '';
+  edit((s) => { s[key] = ''; });
   save();
   step();
 }
@@ -353,9 +358,10 @@ function meter() {
 function paintMeter(s) {
   const m = $('m');
   if (!m) return;
-  const n = len(st[s.id]);
+  const f = formState(st);
+  const n = len(f[s.id]);
   m.classList.toggle('ok', n >= s.min);
-  $('mBar').style.width = `${meterPct(st, s)}%`;
+  $('mBar').style.width = `${meterPct(f, s)}%`;
   $('mTxt').textContent = `${n}자${s.min ? ` / 권장 ${s.min}자 이상` : ''}`;
 }
 
@@ -364,7 +370,10 @@ function learn(s) {
   return L ? `<div class="win"><h3>상위 수상작은 이렇게 썼어요</h3>${L.map((t) => `<p>${t}</p>`).join('')}</div>` : '';
 }
 
+const curState = () => st;
+
 function body(s) {
+  const st = formState(curState()); // 예시 작품이면 빈 칸 (예시는 미리보기에만)
   if (s.id === 'info') return `<label for="f-title">작품 이름</label><input id="f-title" data-k="title" value="${esc(st.title)}" placeholder="예: 물 줄 때를 알려 주는 화분 받침">
  <label for="f-field">출품 분야</label><select id="f-field" data-k="field"><option value="">고르세요</option>${FIELDS.map((f) => `<option ${f === st.field ? 'selected' : ''}>${f}</option>`).join('')}</select>
  <div class="row"><div><label for="f-school">학교</label><input id="f-school" data-k="school" value="${esc(st.school)}"></div><div><label for="f-grade">학년</label><input id="f-grade" data-k="grade" value="${esc(st.grade)}" placeholder="예: 5학년"></div></div>
@@ -461,8 +470,8 @@ document.addEventListener('click', async (e) => {
   }
   if (tid === 'goExport') go(STEPS[cur()].doc === 'sum' ? STEPS.findIndex((x) => x.id === 'sumDone') : STEPS.length - 1);
   if (tid === 'rmImg') return detach(e.target.dataset.ik);
-  if (tid === 'addP') { edited(); st.prior.push({ no: '', name: '', diff: '' }); save(); step(); }
-  if (tid === 'cpq') navigator.clipboard.writeText(kws(st).join('*')).then(() => toast('검색식을 복사했어요')).catch(() => toast('복사하지 못했어요'));
+  if (tid === 'addP') { edit((s) => s.prior.push({ no: '', name: '', diff: '' })); save(); step(); }
+  if (tid === 'cpq') navigator.clipboard.writeText(kws(formState(st)).join('*')).then(() => toast('검색식을 복사했어요')).catch(() => toast('복사하지 못했어요'));
   if (tid === 'peek') {
     const s = $('side');
     s.classList.toggle('hide');
@@ -471,14 +480,14 @@ document.addEventListener('click', async (e) => {
   const t = e.target.closest('[data-rm],[data-dl],[data-pull],[data-cp],[data-ai]');
   if (!t) return;
   if (t.dataset.ai) return askAi(t.dataset.ai);
-  if (t.dataset.rm) { edited(); st.prior.splice(+t.dataset.rm, 1); save(); step(); }
+  if (t.dataset.rm) { edit((s) => s.prior.splice(+t.dataset.rm, 1)); save(); step(); }
   if (t.dataset.dl) { const [k, x] = t.dataset.dl.split(':'); saveFile(k, x); }
   if (t.dataset.pull) {
     const k = t.dataset.pull;
-    const add = k === 'motive' ? st.sMotive : [st.verdict, ...st.prior.filter((p) => p.name).map((p) => `${p.name}: ${p.diff}`)].filter(Boolean).join('\n');
+    const src = formState(st); // 예시 작품의 글은 불러오지 않음
+    const add = k === 'motive' ? src.sMotive : [src.verdict, ...src.prior.filter((p) => p.name).map((p) => `${p.name}: ${p.diff}`)].filter(Boolean).join('\n');
     if (!add) return toast('요약서에 아직 쓴 내용이 없어요');
-    edited();
-    st[k] = (st[k] ? st[k] + '\n' : '') + add;
+    edit((s) => { s[k] = (s[k] ? s[k] + '\n' : '') + add; });
     save();
     step();
     toast('요약서 내용을 불러왔어요. 더 자세히 고쳐 써요');
@@ -490,22 +499,21 @@ document.addEventListener('input', (e) => {
   if (!id) return;
   const pj = e.target.dataset?.p;
   if (pj !== undefined) {
-    edited();
-    st.prior[+pj][e.target.dataset.f] = e.target.value;
+    const v = e.target.value;
+    edit((s) => { if (s.prior[+pj]) s.prior[+pj][e.target.dataset.f] = v; });
     save(); paper(); rail();
     return;
   }
   const k = e.target.dataset?.k;
   if (!k) return;
-  edited();
+  const v = e.target.value;
+  edit((s) => { s[k] = v; });
   if (k === 'kw') {
-    st.kw = e.target.value;
     const q = $('kq');
     if (q) q.textContent = kws(st).join('*') || '낱말을 먼저 적어요';
     save(); paper();
     return;
   }
-  st[k] = e.target.value;
   save(); paper(); rail();
   const s = STEPS[cur()];
   if (s.min !== undefined) paintMeter(s);
@@ -520,8 +528,9 @@ document.addEventListener('change', async (e) => {
       toast('그림을 올리지 못했어요');
     }
   } else if (e.target.dataset?.k && e.target.tagName === 'SELECT') {
-    edited();
-    st[e.target.dataset.k] = e.target.value;
+    const k = e.target.dataset.k;
+    const v = e.target.value;
+    edit((s) => { s[k] = v; });
     save(); paper(); rail();
   }
 });
