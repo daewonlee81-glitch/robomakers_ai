@@ -292,6 +292,49 @@ mode.consent500 = false; mode.consentDelay = 0;
 await pg.evaluate(() => { const e = document.getElementById('status'); e.classList.remove('err'); e.hidden = true; });
 mode.track = false;
 
+// ---------- 제출물 tab
+await pg.route('**/__dl/**', (r) => r.fulfill({ status: 200, headers: { 'content-disposition': 'attachment; filename="x"' }, contentType: 'application/octet-stream', body: 'x' }));
+const tabIdx = await pg.$$eval('.tab', (e) => e.map((x) => x.dataset.tab));
+ok(tabIdx.join() === 'students,chats,cost,flags,submissions,settings', 'submissions tab sits after flags, before settings (' + tabIdx + ')');
+await pg.click('#tab-submissions');
+await pg.waitForSelector('#subRows tr td:nth-child(3)');
+ok((await pg.$$('#subRows tr')).length === 2, 'submissions: two rows');
+let r1 = (await pg.textContent('#subRows tr:first-child')).replace(/\s+/g, ' ');
+ok(r1.includes('RM27-02') && r1.includes('토끼') && r1.includes('발명 설명서(최종).hwp') && r1.includes('<b>메모</b> 둘') && r1.includes('1.2MB') && r1.includes('12월 11일'), 'row 1 fields as text (' + r1 + ')');
+ok((await pg.textContent('#subRows tr:nth-child(2)')).includes('<img src=x'), 'file name shown as text');
+ok((await pg.evaluate(() => window.__xss)) === undefined, 'no XSS from file name / memo');
+// filters
+await pg.selectOption('#subClass', 'c1');
+ok((await pg.$$eval('#subStudent option', (e) => e.map((x) => x.textContent))).join('|').includes('RM27-02 · 토끼'), 'student select labelled CODE · 별명');
+await pg.selectOption('#subStudent', 's1');
+ok((await pg.$$('#subRows tr')).length === 1 && (await pg.textContent('#subRows')).includes('.png'), 'student filter');
+await pg.selectOption('#subStudent', '');
+await pg.selectOption('#subClass', '');
+ok((await pg.$$('#subRows tr')).length === 2, 'filters reset to all');
+// download
+const dl = pg.waitForEvent('download');
+await pg.click('#subRows tr:first-child button[data-act=get]');
+await dl;
+const st1 = await pg.evaluate(() => window.__t.storage);
+ok(JSON.stringify(st1.at(-1)) === JSON.stringify(['sign', 'submissions', 's2/u2.pdf', 60, { download: '발명 설명서(최종).hwp' }]), 'download: createSignedUrl(path,60,{download:name})');
+// delete: confirm, cancel, then yes
+await pg.click('#subRows tr:first-child button[data-act=del]');
+ok((await pg.$$('#subRows button[data-act=yes]')).length === 1, 'delete asks in-page confirmation');
+await pg.click('#subRows button[data-act=no]');
+ok((await pg.$$('#subRows button[data-act=yes]')).length === 0 && (await pg.$$('#subRows tr')).length === 2, 'cancel keeps row');
+await pg.click('#subRows tr:first-child button[data-act=del]');
+await pg.click('#subRows button[data-act=yes]');
+await pg.waitForFunction(() => document.querySelectorAll('#subRows tr').length === 1);
+const st2 = await pg.evaluate(() => ({ s: window.__t.storage.at(-1), c: window.__t.calls.filter((x) => x[0] === 'delete') }));
+ok(JSON.stringify(st2.s) === JSON.stringify(['remove', 'submissions', ['s2/u2.pdf']]) && JSON.stringify(st2.c.at(-1)) === JSON.stringify(['delete', 'submissions', 'f2']), 'delete: storage remove then table delete by id');
+await pg.screenshot({ path: '/tmp/submit-admin.png' });
+await pg.click('#subRows tr:first-child button[data-act=del]');
+await pg.evaluate(() => { window.__data.submissions = []; });
+await pg.click('#subRows button[data-act=yes]');
+await pg.waitForFunction(() => document.getElementById('subRows').textContent.includes('아직 제출한 파일이 없어요.'));
+ok(true, 'empty state text');
+await pg.click('#tab-students');
+
 // 403
 mode.forbidden = true;
 await pg.click('#tab-students');

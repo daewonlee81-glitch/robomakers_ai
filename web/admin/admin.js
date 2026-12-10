@@ -1,5 +1,6 @@
 import { sb, requireStudent, logout } from '../app.js';
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } from '../config.js';
+import { formatSize, formatDate } from '/submit/model.js';
 import { modelLabel } from '../model_label.js';
 import {
   GRADE_LABEL, FEATURES, FEATURE_LABEL, MAX_ROWS, parseRows, pinsToTsv, createErrorText, formatUSD, formatKRW,
@@ -113,7 +114,7 @@ async function copyText(text) {
 
 // ---------- tabs
 const loaded = new Set();
-const loaders = { students: loadStudents, chats: loadChatsTab, cost: loadCost, flags: loadFlags, settings: loadSettings };
+const loaders = { students: loadStudents, chats: loadChatsTab, cost: loadCost, flags: loadFlags, submissions: loadSubmissions, settings: loadSettings };
 function showTab(name, focus = false) {
   for (const t of document.querySelectorAll('.tab')) {
     const on = t.dataset.tab === name;
@@ -533,6 +534,75 @@ $('purgeBtn').addEventListener('click', async () => {
   }
   $('purgeBtn').disabled = false;
   $('purgeOut').textContent = students ? `끝났어요. 학생 ${students}명, 파일 ${removed}개를 지웠어요.` : '정리할 것이 없어요.';
+});
+
+// ====================================================== 제출물
+let subRows = [], subStudents = [], subClasses = [], subConfirm = null;
+async function loadSubmissions() {
+  const r = await guard(async () => {
+    const [rows, st, cl] = await Promise.all([
+      fetchAll(() => sb.from('submissions').select('id,student_id,path,file_name,ext,size_bytes,memo,created_at').order('created_at', { ascending: false })),
+      fetchAll(() => sb.from('students').select('id,code,nickname,class_id').eq('role', 'student').order('code')),
+      fetchAll(() => sb.from('classes').select('id,name').order('name')),
+    ]);
+    return { rows, st, cl };
+  });
+  if (!r) { loaded.delete('submissions'); return; }
+  subRows = r.rows; subStudents = r.st; subClasses = r.cl; subConfirm = null;
+  const cur = $('subClass').value;
+  $('subClass').replaceChildren(h('option', { value: '', text: '전체' }), ...subClasses.map((c) => h('option', { value: c.id, text: c.name })));
+  $('subClass').value = subClasses.some((c) => c.id === cur) ? cur : '';
+  fillSubStudents();
+}
+function fillSubStudents() {
+  const cid = $('subClass').value, cur = $('subStudent').value;
+  const list = subStudents.filter((s) => !cid || s.class_id === cid);
+  $('subStudent').replaceChildren(h('option', { value: '', text: '전체' }), ...list.map((s) => h('option', { value: s.id, text: `${s.code} · ${s.nickname}` })));
+  $('subStudent').value = list.some((s) => s.id === cur) ? cur : '';
+  renderSubs();
+}
+function renderSubs() {
+  const cid = $('subClass').value, sid = $('subStudent').value;
+  const byId = new Map(subStudents.map((s) => [s.id, s]));
+  const rows = subRows.filter((x) => (!sid || x.student_id === sid) && (!cid || byId.get(x.student_id)?.class_id === cid));
+  $('subRows').replaceChildren(...(rows.length ? rows.map((x) => {
+    const s = byId.get(x.student_id);
+    const ask = subConfirm === x.id;
+    return h('tr', { 'data-id': x.id },
+      td(s?.code ?? '—'), td(s?.nickname ?? ''), td(x.file_name), td(x.memo), td(formatSize(x.size_bytes), 'num'), td(formatDate(x.created_at)),
+      h('td', {}, ask
+        ? [h('span', { text: '정말 지울까요? ' }), h('button', { type: 'button', class: 'btn s d', 'data-act': 'yes', text: '지우기' }), h('button', { type: 'button', class: 'btn s', 'data-act': 'no', text: '아니요' })]
+        : [h('button', { type: 'button', class: 'btn s', 'data-act': 'get', text: '받기' }), h('button', { type: 'button', class: 'btn s d', 'data-act': 'del', text: '지우기' })]));
+  }) : [h('tr', {}, h('td', { colspan: 7, class: 'empty', text: '아직 제출한 파일이 없어요.' }))]));
+}
+function subErr(t) { $('subErr').textContent = t; $('subErr').hidden = !t; }
+$('subClass').addEventListener('change', fillSubStudents);
+$('subStudent').addEventListener('change', renderSubs);
+$('subReload').addEventListener('click', loadSubmissions);
+$('subRows').addEventListener('click', async (ev) => {
+  const b = ev.target.closest('button[data-act]');
+  if (!b) return;
+  const id = b.closest('tr').dataset.id;
+  const r = subRows.find((x) => x.id === id);
+  if (!r) return;
+  subErr('');
+  if (b.dataset.act === 'del') { subConfirm = id; renderSubs(); $('subRows').querySelector(`tr[data-id="${CSS.escape(id)}"] [data-act=no]`)?.focus(); return; }
+  if (b.dataset.act === 'no') { subConfirm = null; renderSubs(); return; }
+  if (b.dataset.act === 'get') {
+    const { data, error } = await sb.storage.from('submissions').createSignedUrl(r.path, 60, { download: r.file_name });
+    if (error || !data?.signedUrl) { subErr('파일을 받지 못했어요. 잠시 뒤에 다시 해 보세요.'); return; }
+    location.href = data.signedUrl;
+    return;
+  }
+  if (b.dataset.act === 'yes') {
+    b.disabled = true;
+    const rm = await sb.storage.from('submissions').remove([r.path]);
+    if (rm.error) { subErr('지우지 못했어요. 잠시 뒤에 다시 해 보세요.'); subConfirm = null; renderSubs(); return; }
+    const del = await sb.from('submissions').delete().eq('id', r.id);
+    subConfirm = null;
+    if (del.error) subErr('지우지 못했어요. 잠시 뒤에 다시 해 보세요.');
+    await loadSubmissions();
+  }
 });
 
 // ====================================================== start

@@ -27,6 +27,10 @@ const D = window.__data = {
     { id: 15, conversation_id: 'v1', role: 'assistant', content: '답3', blocked: false, model: null },
     { id: 16, conversation_id: 'v1', role: 'assistant', content: '답4', blocked: true, model: 'claude-haiku-5-5' },
   ],
+  submissions: [
+    { id: 'f2', student_id: 's2', path: 's2/u2.pdf', file_name: '발명 설명서(최종).hwp', ext: 'hwp', size_bytes: 1258291, memo: '<b>메모</b> 둘', created_at: '2026-12-11T05:00:00Z' },
+    { id: 'f1', student_id: 's1', path: 's1/u1.png', file_name: '<img src=x onerror=window.__xss=4>.png', ext: 'png', size_bytes: 348160, memo: '', created_at: '2026-12-10T05:00:00Z' },
+  ],
   flags: [
     { id: 7, direction: 'input', reason: '<u>욕설</u>', reviewed: false, created_at: day(), students: { code: 'RM27-01' }, messages: { content: '<img src=x onerror=window.__xss=3>나쁜 첫 글', feature: 'robot_chat', created_at: day() } },
     { id: 8, direction: 'output', reason: '옛날', reviewed: true, created_at: day(), students: null, messages: null },
@@ -65,8 +69,14 @@ function q(table) {
   o.then = (res, rej) => Promise.resolve({ data: run(), error: null }).then(res, rej);
   return o;
 }
+T.storage = [];
+const del = (table) => { const o = { then: (res, rej) => { const f = o.id; if (f != null) D[table] = D[table].filter((r) => r.id !== f); T.calls.push(['delete', table, f]); return Promise.resolve({ error: window.__delErr ? { message: 'x' } : null }).then(res, rej); }, eq: (c, v) => { o.id = v; return o; } }; return o; };
 export const sb = {
-  from: (t) => q(t),
+  from: (t) => { const o = q(t); o.delete = () => del(t); return o; },
+  storage: { from: (bucket) => ({
+    createSignedUrl: async (path, secs, opts) => { T.storage.push(['sign', bucket, path, secs, opts]); return { data: { signedUrl: location.origin + '/__dl/f' }, error: null }; },
+    remove: async (paths) => { T.storage.push(['remove', bucket, paths]); return { data: [], error: window.__rmErr ? { message: 'x' } : null }; },
+  }) },
   rpc: async (name) => { T.rpcs.push(name); return { data: name === 'cost_this_month' ? 3.6 : null, error: null }; },
   auth: { getSession: async () => ({ data: { session: { access_token: 'tok', user: { id: 't1' } } } }) },
 };
