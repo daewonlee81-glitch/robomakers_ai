@@ -1,9 +1,11 @@
 -- Minimal stand-in for the Supabase platform pieces the migrations and rls_check.sql use,
 -- so they can run on a throwaway local Postgres (NOT for a Supabase project).
 --   psql -v ON_ERROR_STOP=1 -f local_mock.sql -f ../migrations/0001_schema.sql \
---        -f ../migrations/0002_hardening.sql -f rls_check.sql
+--        -f ../migrations/0002_hardening.sql -f ../migrations/0003_purge.sql -f rls_check.sql
+-- (purge_check.sql the same way, after 0003_purge.sql)
 -- Run as a role named postgres (owner of the migrated objects, like on Supabase).
--- Mirrors: roles anon/authenticated/service_role, auth.users + auth.uid(), storage.buckets/
+-- Mirrors: roles anon/authenticated/service_role, auth.users + auth.uid() + sessions/refresh_tokens,
+-- a cron.schedule() stand-in for pg_cron, storage.buckets/
 -- objects/foldername()/protect_delete, and Supabase's default grants in public and storage.
 
 -- roles are cluster-wide: create once, reuse in later throwaway databases
@@ -49,6 +51,39 @@ create function auth.uid() returns uuid language sql stable as $$
   )::uuid
 $$;
 grant execute on function auth.uid() to anon, authenticated, service_role;
+
+-- sessions / refresh tokens (the columns revoke_sessions() uses; same types and FK as live:
+-- refresh_tokens.user_id is varchar, session_id cascades from sessions)
+create table auth.sessions (
+  id uuid primary key,
+  user_id uuid not null references auth.users (id) on delete cascade,
+  created_at timestamptz default now()
+);
+create table auth.refresh_tokens (
+  id bigserial primary key,
+  token varchar(255),
+  user_id varchar(255),
+  session_id uuid references auth.sessions (id) on delete cascade,
+  revoked boolean,
+  created_at timestamptz default now()
+);
+
+-- ---------------------------------------------------------------- cron (pg_cron stand-in)
+-- pg_cron is not installed here; 0003 only creates the extension where it is available.
+-- cron.schedule(name, schedule, command) upserts by name, like pg_cron's.
+create schema cron;
+create table cron.job (
+  jobid bigserial primary key,
+  jobname text unique,
+  schedule text not null,
+  command text not null
+);
+create function cron.schedule(job_name text, schedule text, command text) returns bigint
+language sql as $$
+  insert into cron.job (jobname, schedule, command) values (job_name, schedule, command)
+  on conflict (jobname) do update set schedule = excluded.schedule, command = excluded.command
+  returning jobid
+$$;
 
 -- ---------------------------------------------------------------- storage
 create schema storage;

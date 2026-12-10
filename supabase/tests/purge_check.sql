@@ -1,0 +1,233 @@
+-- Retention purge check for robomakers-ai (Task 6, migration 0003_purge).
+-- Runs as one transaction and ends in ROLLBACK. Any failed expectation aborts with
+-- 'FAIL <n>: …'. Success = 'ALL PURGE CHECKS PASSED'.
+-- Local run (throwaway Postgres, see local_mock.sql), from supabase/tests:
+--   psql -v ON_ERROR_STOP=1 -f local_mock.sql -f ../migrations/0001_schema.sql \
+--        -f ../migrations/0002_hardening.sql -f ../migrations/0003_purge.sql -f purge_check.sql
+--
+-- Fixed ids (only live inside this transaction):
+--   E  = student in a class that ended 7 months ago (purged)   eeeeeeee-0000-4000-8000-00000000000e
+--   K  = student in a class that ended 5 months ago (kept)     eeeeeeee-0000-4000-8000-00000000000f
+--   Bd = student in a class that ended exactly 6 months ago (kept: end + 6 months = today, not < today)
+--                                                               eeeeeeee-0000-4000-8000-0000000000bd
+--   N  = student in a class without an end date (kept)         eeeeeeee-0000-4000-8000-0000000000aa
+
+begin;
+
+-- ---------------------------------------------------------------- setup (postgres)
+insert into auth.users (instance_id, id, aud, role, email) values
+  ('00000000-0000-0000-0000-000000000000', 'eeeeeeee-0000-4000-8000-00000000000e', 'authenticated', 'authenticated', 'purge-e@purge-test.invalid'),
+  ('00000000-0000-0000-0000-000000000000', 'eeeeeeee-0000-4000-8000-00000000000f', 'authenticated', 'authenticated', 'purge-k@purge-test.invalid'),
+  ('00000000-0000-0000-0000-000000000000', 'eeeeeeee-0000-4000-8000-0000000000bd', 'authenticated', 'authenticated', 'purge-b@purge-test.invalid'),
+  ('00000000-0000-0000-0000-000000000000', 'eeeeeeee-0000-4000-8000-0000000000aa', 'authenticated', 'authenticated', 'purge-n@purge-test.invalid');
+
+create temp table _today on commit drop as select (now() at time zone 'Asia/Seoul')::date as d;
+
+insert into public.classes (id, name, project_end_date) values
+  ('cccccccc-0000-4000-8000-00000000000e', 'PURGE 끝난반', ((select d from _today) - interval '7 months')::date),
+  ('cccccccc-0000-4000-8000-00000000000f', 'PURGE 진행반', ((select d from _today) - interval '5 months')::date),
+  ('cccccccc-0000-4000-8000-0000000000bd', 'PURGE 경계반', ((select d from _today) - interval '6 months')::date),
+  ('cccccccc-0000-4000-8000-0000000000aa', 'PURGE 무기한', null);
+-- near a month end (e.g. today 08-31 → 02-28, + 6 months = 08-28) the exact boundary does not
+-- exist; then use the next day so this class is still "not yet expired"
+update public.classes set project_end_date = project_end_date + 1
+where id = 'cccccccc-0000-4000-8000-0000000000bd'
+  and project_end_date + interval '6 months' < (select d from _today);
+
+insert into public.students (id, code, nickname, class_id, grade_group) values
+  ('eeeeeeee-0000-4000-8000-00000000000e', 'PURGE-E', '이', 'cccccccc-0000-4000-8000-00000000000e', 'elem'),
+  ('eeeeeeee-0000-4000-8000-00000000000f', 'PURGE-K', '케이', 'cccccccc-0000-4000-8000-00000000000f', 'elem'),
+  ('eeeeeeee-0000-4000-8000-0000000000bd', 'PURGE-B', '비디', 'cccccccc-0000-4000-8000-0000000000bd', 'middle'),
+  ('eeeeeeee-0000-4000-8000-0000000000aa', 'PURGE-N', '엔', 'cccccccc-0000-4000-8000-0000000000aa', 'high');
+
+-- one invention + conversation per student
+insert into public.inventions (student_id, title)
+select id, 'purge 작품' from public.students where code like 'PURGE-%';
+insert into public.conversations (student_id, title)
+select id, 'purge 대화' from public.students where code like 'PURGE-%';
+
+-- messages: each student 1 now (cost 0.25); E also on both sides of a KST month boundary:
+--   2026-05-31 14:59:59 UTC = 05-31 23:59:59 KST → '2026-05' (cost 2)
+--   2026-05-31 15:00:00 UTC = 06-01 00:00:00 KST → '2026-06' (cost 3)
+insert into public.messages (student_id, feature, conversation_id, role, content, cost_usd, created_at)
+select s.id, 'robot_chat', c.id, 'assistant', 'x', 0.25, now()
+from public.students s join public.conversations c on c.student_id = s.id
+where s.code like 'PURGE-%';
+insert into public.messages (student_id, feature, role, content, cost_usd, created_at) values
+  ('eeeeeeee-0000-4000-8000-00000000000e', 'invent', 'assistant', 'may', 2, '2026-05-31 14:59:59+00'),
+  ('eeeeeeee-0000-4000-8000-00000000000e', 'moderation', 'internal', 'june', 3, '2026-05-31 15:00:00+00');
+
+-- a flag per student, on its message
+insert into public.flags (student_id, message_id, direction, reason)
+select m.student_id, m.id, 'output', 'purge test' from public.messages m
+join public.students s on s.id = m.student_id
+where s.code like 'PURGE-%' and m.feature = 'robot_chat';
+
+-- figures for E and K (SQL must leave them; purge_storage removes them through the Storage API)
+insert into storage.objects (bucket_id, name) values
+  ('figures', 'eeeeeeee-0000-4000-8000-00000000000e/inv/img.jpg'),
+  ('figures', 'eeeeeeee-0000-4000-8000-00000000000f/inv/img.jpg');
+
+-- sessions + refresh tokens for E and K (for revoke_sessions)
+insert into auth.sessions (id, user_id) values
+  ('55555555-0000-4000-8000-00000000000e', 'eeeeeeee-0000-4000-8000-00000000000e'),
+  ('55555555-0000-4000-8000-0000000000e2', 'eeeeeeee-0000-4000-8000-00000000000e'),
+  ('55555555-0000-4000-8000-00000000000f', 'eeeeeeee-0000-4000-8000-00000000000f');
+insert into auth.refresh_tokens (token, user_id, session_id, revoked) values
+  ('rt-e1', 'eeeeeeee-0000-4000-8000-00000000000e', '55555555-0000-4000-8000-00000000000e', false),
+  ('rt-e2', 'eeeeeeee-0000-4000-8000-00000000000e', '55555555-0000-4000-8000-0000000000e2', false),
+  ('rt-k', 'eeeeeeee-0000-4000-8000-00000000000f', '55555555-0000-4000-8000-00000000000f', false);
+
+-- an earlier purge already archived $1 for 2026-06: the purge must add to it, not replace it
+insert into public.cost_archive (month, cost_usd) values ('2026-06', 1)
+on conflict (month) do update set cost_usd = public.cost_archive.cost_usd + 1;
+
+-- baselines (the check must also hold on a database that already has rows)
+create temp table _base on commit drop as select
+  (select coalesce(sum(cost_usd), 0) from public.messages) + (select coalesce(sum(cost_usd), 0) from public.cost_archive) as total,
+  public.cost_this_month() as month_cost,
+  (select coalesce(sum(cost_usd), 0) from public.cost_archive where month = '2026-05') as may,
+  (select coalesce(sum(cost_usd), 0) from public.cost_archive where month = '2026-06') as june,
+  (select coalesce(sum(cost_usd), 0) from public.cost_archive
+    where month = to_char(now() at time zone 'Asia/Seoul', 'YYYY-MM')) as cur,
+  (select count(*) from public.messages m join public.students s on s.id = m.student_id where s.code in ('PURGE-K', 'PURGE-B', 'PURGE-N')) as other_msgs,
+  (select count(*) from public.purge_queue) as queue;
+
+-- ---------------------------------------------------------------- privileges + cron
+do $$
+begin
+  if has_function_privilege('anon', 'public.purge_expired()', 'execute')
+     or has_function_privilege('authenticated', 'public.purge_expired()', 'execute') then
+    raise exception 'FAIL 1.1: purge_expired() is executable by anon/authenticated';
+  end if;
+  if has_function_privilege('anon', 'public.revoke_sessions(uuid)', 'execute')
+     or has_function_privilege('authenticated', 'public.revoke_sessions(uuid)', 'execute') then
+    raise exception 'FAIL 1.2: revoke_sessions() is executable by anon/authenticated';
+  end if;
+  if not has_function_privilege('service_role', 'public.purge_expired()', 'execute')
+     or not has_function_privilege('service_role', 'public.revoke_sessions(uuid)', 'execute') then
+    raise exception 'FAIL 1.3: service_role cannot execute purge_expired()/revoke_sessions()';
+  end if;
+  if has_table_privilege('anon', 'public.purge_queue', 'select')
+     or has_table_privilege('authenticated', 'public.purge_queue', 'select')
+     or has_table_privilege('authenticated', 'public.purge_queue', 'delete') then
+    raise exception 'FAIL 1.4: purge_queue is open to anon/authenticated';
+  end if;
+  if not has_table_privilege('service_role', 'public.purge_queue', 'select')
+     or not has_table_privilege('service_role', 'public.purge_queue', 'delete') then
+    raise exception 'FAIL 1.5: service_role cannot read/clear purge_queue';
+  end if;
+  if (select count(*) from cron.job
+      where jobname = 'purge-expired' and schedule = '0 18 * * *'
+        and command = 'select public.purge_expired()') <> 1 then
+    raise exception 'FAIL 1.6: daily 03:00 KST (18:00 UTC) cron job purge-expired missing';
+  end if;
+end $$;
+
+-- ---------------------------------------------------------------- purge (as the service role)
+set local role service_role;
+create temp table _r1 on commit drop as select public.purge_expired() as cnt;
+reset role;
+
+do $$
+declare
+  E constant uuid := 'eeeeeeee-0000-4000-8000-00000000000e';
+  n int; b record;
+begin
+  select * into b from _base;
+  n := (select cnt from _r1);
+  if n <> 1 then raise exception 'FAIL 2.1: purge_expired() = %, expected 1', n; end if;
+
+  if (select count(*) from public.messages where student_id = E) <> 0 then raise exception 'FAIL 2.2: E messages left'; end if;
+  if (select count(*) from public.flags where student_id = E) <> 0 then raise exception 'FAIL 2.3: E flags left'; end if;
+  if (select count(*) from public.conversations where student_id = E) <> 0 then raise exception 'FAIL 2.4: E conversations left'; end if;
+  if (select count(*) from public.inventions where student_id = E) <> 0 then raise exception 'FAIL 2.5: E inventions left'; end if;
+
+  -- cost kept, per KST month
+  if (select coalesce(sum(cost_usd), 0) from public.cost_archive where month = '2026-05') <> b.may + 2 then
+    raise exception 'FAIL 2.6: cost_archive 2026-05 not increased by 2';
+  end if;
+  if (select coalesce(sum(cost_usd), 0) from public.cost_archive where month = '2026-06') <> b.june + 3 then
+    raise exception 'FAIL 2.7: cost_archive 2026-06 not increased by 3 (KST month boundary)';
+  end if;
+  if (select coalesce(sum(cost_usd), 0) from public.cost_archive
+      where month = to_char(now() at time zone 'Asia/Seoul', 'YYYY-MM')) <> b.cur + 0.25 then
+    raise exception 'FAIL 2.8: cost_archive of this month not increased by 0.25';
+  end if;
+  if (select coalesce(sum(cost_usd), 0) from public.messages) + (select coalesce(sum(cost_usd), 0) from public.cost_archive) <> b.total then
+    raise exception 'FAIL 2.9: total cost (messages + cost_archive) changed';
+  end if;
+  -- the monthly budget still sees E's cost of this month
+  if public.cost_this_month() <> b.month_cost then
+    raise exception 'FAIL 2.10: cost_this_month changed by the purge: % → %', b.month_cost, public.cost_this_month();
+  end if;
+
+  -- other classes untouched
+  if (select count(*) from public.messages m join public.students s on s.id = m.student_id
+      where s.code in ('PURGE-K', 'PURGE-B', 'PURGE-N')) <> b.other_msgs then
+    raise exception 'FAIL 2.11: other students lost messages';
+  end if;
+  if (select count(*) from public.inventions i join public.students s on s.id = i.student_id
+      where s.code in ('PURGE-K', 'PURGE-B', 'PURGE-N')) <> 3
+     or (select count(*) from public.conversations c join public.students s on s.id = c.student_id
+      where s.code in ('PURGE-K', 'PURGE-B', 'PURGE-N')) <> 3
+     or (select count(*) from public.flags f join public.students s on s.id = f.student_id
+      where s.code in ('PURGE-K', 'PURGE-B', 'PURGE-N')) <> 3 then
+    raise exception 'FAIL 2.12: other students lost inventions/conversations/flags';
+  end if;
+
+  -- accounts stay; storage cleanup is queued, not done in SQL
+  if (select count(*) from public.students where id = E and active) <> 1
+     or (select count(*) from auth.users where id = E) <> 1 then
+    raise exception 'FAIL 2.13: purge removed E''s account';
+  end if;
+  if (select count(*) from public.purge_queue) <> b.queue + 1
+     or (select count(*) from public.purge_queue where student_id = E) <> 1 then
+    raise exception 'FAIL 2.14: purge_queue does not hold exactly E';
+  end if;
+  if (select count(*) from storage.objects where bucket_id = 'figures' and name like 'eeeeeeee-%') <> 2 then
+    raise exception 'FAIL 2.15: storage rows touched by SQL';
+  end if;
+end $$;
+
+-- ---------------------------------------------------------------- second run: nothing left to purge
+do $$
+declare n int;
+begin
+  n := public.purge_expired();
+  if n <> 0 then raise exception 'FAIL 3.1: second purge_expired() = %, expected 0', n; end if;
+  if (select count(*) from public.purge_queue where student_id = 'eeeeeeee-0000-4000-8000-00000000000e') <> 1 then
+    raise exception 'FAIL 3.2: queue entry for E duplicated or lost';
+  end if;
+  -- E writes again after the purge (account still works) → next run purges it again
+  insert into public.inventions (student_id, title) values ('eeeeeeee-0000-4000-8000-00000000000e', 'again');
+  n := public.purge_expired();
+  if n <> 1 or (select count(*) from public.inventions where student_id = 'eeeeeeee-0000-4000-8000-00000000000e') <> 0 then
+    raise exception 'FAIL 3.3: new data after a purge was not purged (n=%)', n;
+  end if;
+end $$;
+
+-- ---------------------------------------------------------------- revoke_sessions (as the service role)
+set local role service_role;
+create temp table _r2 on commit drop as
+  select public.revoke_sessions('eeeeeeee-0000-4000-8000-00000000000e') as cnt;
+reset role;
+
+do $$
+begin
+  if (select cnt from _r2) <> 2 then raise exception 'FAIL 4.1: revoke_sessions(E) = %, expected 2', (select cnt from _r2); end if;
+  if (select count(*) from auth.sessions where user_id = 'eeeeeeee-0000-4000-8000-00000000000e') <> 0
+     or (select count(*) from auth.refresh_tokens where user_id = 'eeeeeeee-0000-4000-8000-00000000000e') <> 0 then
+    raise exception 'FAIL 4.2: E still has sessions / refresh tokens';
+  end if;
+  if (select count(*) from auth.sessions where user_id = 'eeeeeeee-0000-4000-8000-00000000000f') <> 1
+     or (select count(*) from auth.refresh_tokens where user_id = 'eeeeeeee-0000-4000-8000-00000000000f') <> 1 then
+    raise exception 'FAIL 4.3: revoke_sessions(E) touched K''s sessions';
+  end if;
+  if public.revoke_sessions(null) <> 0 then raise exception 'FAIL 4.4: revoke_sessions(null) <> 0'; end if;
+end $$;
+
+select 'ALL PURGE CHECKS PASSED' as result;
+do $$ begin raise notice 'ALL PURGE CHECKS PASSED'; end $$;
+
+rollback;
