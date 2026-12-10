@@ -56,11 +56,21 @@ function toUsage(u: Record<string, number> | undefined, prev?: Usage): Usage {
 
 export async function streamMessage(
   o: StreamOpts,
-): Promise<{ text: string; usage: Usage; stopped: 'end' | 'max_tokens' | 'aborted' }> {
-  const res = await post(o, true);
+): Promise<
+  { text: string; usage: Usage; stopped: 'end' | 'max_tokens' | 'aborted' | 'error' }
+> {
   let text = '';
   let usage: Usage = { input_tokens: 0, output_tokens: 0 };
-  let stopped: 'end' | 'max_tokens' | 'aborted' = 'end';
+  let stopped: 'end' | 'max_tokens' | 'aborted' | 'error' = 'end';
+  let sawStop = false;
+  let res: Response;
+  try {
+    res = await post(o, true);
+  } catch (e) {
+    // Abort before headers arrive: nothing was received. HTTP/other errors still throw.
+    if (isAbort(e) || o.signal?.aborted) return { text, usage, stopped: 'aborted' };
+    throw e;
+  }
 
   const handle = (raw: string) => {
     const dataLine = raw.split('\n').find((l) => l.startsWith('data:'));
@@ -84,6 +94,9 @@ export async function streamMessage(
       case 'message_delta':
         usage = toUsage(ev.usage, usage);
         if (ev.delta?.stop_reason === 'max_tokens') stopped = 'max_tokens';
+        break;
+      case 'message_stop':
+        sawStop = true;
         break;
       case 'error':
         throw new Error(
@@ -112,8 +125,11 @@ export async function streamMessage(
     if (isAbort(e) || o.signal?.aborted) {
       return { text, usage, stopped: 'aborted' };
     }
-    throw e;
+    // Failure after the stream started: keep what was received so it can be billed/recorded.
+    console.warn(`anthropic stream interrupted: ${(e as Error)?.message ?? e}`);
+    return { text, usage, stopped: 'error' };
   }
+  if (!sawStop) return { text, usage, stopped: 'aborted' };
   return { text, usage, stopped };
 }
 

@@ -18,9 +18,10 @@ export async function moderate(
     max_tokens: 200,
   });
   try {
-    const m = out.match(/\{[\s\S]*?\}/);
-    if (!m) throw new Error('no json');
-    const j = JSON.parse(m[0]);
+    const a = out.indexOf('{');
+    const b = out.lastIndexOf('}');
+    if (a < 0 || b < a) throw new Error('no json');
+    const j = JSON.parse(out.slice(a, b + 1));
     if (typeof j.flag !== 'boolean') throw new Error('bad flag');
     return { flag: j.flag, reason: String(j.reason ?? ''), usage };
   } catch {

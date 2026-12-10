@@ -60,3 +60,14 @@ Deno.test('moderate: broken JSON -> parse_error, flag false', async () => {
     restore();
   }
 });
+
+Deno.test('moderate: reason containing braces', async () => {
+  const restore = stub('{"flag":true,"reason":"a {b} c"}');
+  try {
+    const r = await moderate('x', 'claude-haiku-5-5');
+    assertEquals(r.flag, true);
+    assertEquals(r.reason, 'a {b} c');
+  } finally {
+    restore();
+  }
+});

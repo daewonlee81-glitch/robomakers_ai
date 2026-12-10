@@ -120,6 +120,68 @@ Deno.test('streamMessage: abort mid-stream returns partial and usage', async () 
   });
 });
 
+Deno.test('streamMessage: mid-stream TypeError -> stopped error, partial kept', async () => {
+  const f = (() => {
+    const body = new ReadableStream({
+      start(c) {
+        c.enqueue(enc.encode(fullStream[0] + fullStream[1]));
+      },
+      pull(c) {
+        c.error(new TypeError('connection reset'));
+      },
+    });
+    return Promise.resolve(new Response(body, { status: 200 }));
+  }) as unknown as typeof fetch;
+  const ow = console.warn;
+  console.warn = () => {};
+  await withFetch(f, async () => {
+    const r = await streamMessage({ ...baseOpts, onText: () => {} });
+    assertEquals(r.stopped, 'error');
+    assertEquals(r.text, '안');
+    assertEquals(r.usage.input_tokens, 12);
+  }).finally(() => {
+    console.warn = ow;
+  });
+});
+
+Deno.test('streamMessage: error event after deltas -> stopped error, partial kept', async () => {
+  const s = fullStream[0] + fullStream[1] + fullStream[2] +
+    ev('error', { error: { type: 'overloaded_error', message: 'busy' } });
+  const f = (() => Promise.resolve(new Response(s, { status: 200 }))) as unknown as typeof fetch;
+  const ow = console.warn;
+  console.warn = () => {};
+  await withFetch(f, async () => {
+    const r = await streamMessage({ ...baseOpts, onText: () => {} });
+    assertEquals(r.stopped, 'error');
+    assertEquals(r.text, '안녕');
+    assertEquals(r.usage.input_tokens, 12);
+  }).finally(() => {
+    console.warn = ow;
+  });
+});
+
+Deno.test('streamMessage: clean close without message_stop -> aborted', async () => {
+  const s = fullStream[0] + fullStream[1];
+  const f = (() => Promise.resolve(new Response(s, { status: 200 }))) as unknown as typeof fetch;
+  await withFetch(f, async () => {
+    const r = await streamMessage({ ...baseOpts, onText: () => {} });
+    assertEquals(r.stopped, 'aborted');
+    assertEquals(r.text, '안');
+  });
+});
+
+Deno.test('streamMessage: abort before response -> aborted, zero usage', async () => {
+  const ac = new AbortController();
+  ac.abort();
+  const f = (() => Promise.reject(new DOMException('aborted', 'AbortError'))) as unknown as typeof fetch;
+  await withFetch(f, async () => {
+    const r = await streamMessage({ ...baseOpts, signal: ac.signal, onText: () => {} });
+    assertEquals(r.stopped, 'aborted');
+    assertEquals(r.text, '');
+    assertEquals(r.usage.output_tokens, 0);
+  });
+});
+
 Deno.test('streamMessage: HTTP error throws with status', async () => {
   const f = (() =>
     Promise.resolve(
@@ -131,13 +193,22 @@ Deno.test('streamMessage: HTTP error throws with status', async () => {
   });
 });
 
-Deno.test('streamMessage: error event throws with type', async () => {
+Deno.test('streamMessage: error event right after start -> stopped error, usage kept', async () => {
   const s = ev('message_start', { message: { usage: { input_tokens: 1, output_tokens: 0 } } }) +
     ev('error', { error: { type: 'overloaded_error', message: 'busy' } });
   const f = (() => Promise.resolve(new Response(s, { status: 200 }))) as unknown as typeof fetch;
+  const ow = console.warn;
+  let msg = '';
+  console.warn = (m: string) => {
+    msg = m;
+  };
   await withFetch(f, async () => {
-    const e = await assertRejects(() => streamMessage({ ...baseOpts, onText: () => {} }));
-    assert((e as Error).message.includes('overloaded_error'));
+    const r = await streamMessage({ ...baseOpts, onText: () => {} });
+    assertEquals(r.stopped, 'error');
+    assertEquals(r.usage.input_tokens, 1);
+    assert(msg.includes('overloaded_error'));
+  }).finally(() => {
+    console.warn = ow;
   });
 });
 
