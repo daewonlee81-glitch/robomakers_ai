@@ -36,7 +36,7 @@ async function open(cfg, url = '/submit/') {
   const errs = [];
   pg.on('console', (m) => { if (m.type() === 'error' || /Content Security Policy/.test(m.text())) errs.push(m.text()); });
   pg.on('pageerror', (e) => errs.push('pageerror ' + e.message));
-  await pg.addInitScript((c) => { window.__cfg = c; }, cfg);
+  await pg.addInitScript((c) => { window.__cfg = c; if (c.noUUID) delete Crypto.prototype.randomUUID; }, cfg);
   await pg.route('**/fonts.googleapis.com/**', (r) => r.fulfill({ status: 200, contentType: 'text/css', body: '' }));
   await pg.route(`${B}/app.js`, (r) => r.fulfill({ contentType: 'text/javascript', body: STUB }));
   await pg.route(`${B}/__dl/file`, (r) => r.fulfill({ status: 200, headers: { 'content-disposition': 'attachment; filename="x.hwp"' }, body: 'x' }));
@@ -116,6 +116,29 @@ const names = (c) => c.filter((x) => x[0] !== 'from' && x[0] !== 'select').map((
   ok(rm.length === 1 && rm[0][2].length === 1 && rm[0][2][0] === up[2], 'too_many -> removed the just-uploaded path once');
   ok(await pg.isEnabled('#uploadBtn'), 'button unlocked after failure');
   ok(errs.length === 0, 'no console errors (too_many) ' + errs.join(' | '));
+}
+// ---- cleanup failure is reported
+{
+  const { pg } = await open({ rows: ROWS, insertError: 'boom', removeError: true });
+  await pg.setInputFiles('#file', file('a.pdf'));
+  await pg.click('#uploadBtn');
+  await pg.waitForFunction(() => document.getElementById('err').textContent.includes('정리하지 못한 파일'));
+  const m = await pg.textContent('#err');
+  ok(m === '올리지 못했어요. 잠시 뒤에 다시 해 주세요 (정리하지 못한 파일이 있어요. 강사님께 말씀해 주세요)', 'insert fails + remove error -> original + cleanup note: ' + m);
+  ok(await pg.isEnabled('#uploadBtn'), 'button unlocked');
+}
+// ---- no crypto.randomUUID -> fallback still uploads; no accept attribute
+{
+  const { pg, errs, calls } = await open({ rows: [], noUUID: true });
+  ok(!(await pg.evaluate(() => typeof crypto.randomUUID === 'function')), 'randomUUID removed');
+  ok((await pg.getAttribute('#file', 'accept')) === null, 'file input has no accept attribute');
+  await pg.setInputFiles('#file', file('a.sb3'));
+  await pg.click('#uploadBtn');
+  await pg.waitForFunction(() => document.querySelectorAll('#list li').length === 1);
+  const up = (await calls()).find((x) => x[0] === 'upload');
+  ok(/^11111111-1111-4111-8111-111111111111\/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.sb3$/.test(up[2]), 'fallback uuid path ' + up[2]);
+  ok(await pg.isEnabled('#uploadBtn') && (await pg.textContent('#uploadBtn')) === '올리기', 'button unlocked');
+  ok(errs.length === 0, 'no console errors (fallback) ' + errs.join(' | '));
 }
 // ---- double click -> one upload
 {

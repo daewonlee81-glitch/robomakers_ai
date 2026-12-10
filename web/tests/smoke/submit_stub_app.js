@@ -44,7 +44,7 @@ export const sb = {
           if (cfg.uploadSlow) await new Promise((r) => setTimeout(r, cfg.uploadSlow));
           return { data: { path }, error: null };
         },
-        async remove(paths) { log('remove', bucket, paths); return { data: [], error: null }; },
+        async remove(paths) { log('remove', bucket, paths); if (cfg.removeError) return { data: null, error: { message: 'rm failed' } }; return { data: [], error: null }; },
         async createSignedUrl(path, secs, opts) { log('signed', bucket, path, secs, opts); return { data: { signedUrl: '/__dl/file' }, error: null }; },
       };
     },

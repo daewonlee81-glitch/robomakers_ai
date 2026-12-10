@@ -37,7 +37,7 @@ export interface AdminDb {
   deleteAuthUser(id: string): Promise<void>;
   /** id of the auth user with this email (case-insensitive), else null (public.auth_user_id_by_email). */
   authUserIdByEmail(email: string): Promise<string | null>;
-  /** add to purge_queue (figures removed by purge_storage); no-op when already queued. */
+  /** add to purge_queue (figures and submitted files removed by purge_storage); no-op when already queued. */
   queuePurge(studentId: string): Promise<void>;
   /** 'exists' on a duplicate code / id; throws on any other error. */
   insertStudent(row: NewStudent): Promise<'ok' | 'exists'>;
@@ -53,7 +53,7 @@ export interface AdminDb {
   casSettingsValue(alertMonth: string | null, value: Record<string, unknown>): Promise<boolean>;
   /** flags.reviewed = true; false when no such flag. */
   reviewFlag(id: number): Promise<boolean>;
-  /** student ids waiting for figure removal, oldest first. */
+  /** student ids waiting for figure and submission file removal, oldest first. */
   purgeQueue(limit: number): Promise<string[]>;
   dequeue(studentId: string): Promise<void>;
   /** one level of `bucket` under `prefix` (all pages). */

@@ -32,7 +32,20 @@ export function formatSize(bytes) {
   return `${Math.round(b / 1024)}KB`;
 }
 
-export function formatDate(iso) {
-  const d = new Date(new Date(iso).getTime() + 9 * 3600 * 1000); // KST
-  return `${d.getUTCMonth() + 1}월 ${d.getUTCDate()}일`;
+export function formatDate(iso, now = Date.now()) {
+  const kst = (t) => new Date(new Date(t).getTime() + 9 * 3600 * 1000);
+  const d = kst(iso);
+  const md = `${d.getUTCMonth() + 1}월 ${d.getUTCDate()}일`;
+  return d.getUTCFullYear() === kst(now).getUTCFullYear() ? md : `${d.getUTCFullYear()}년 ${md}`;
+}
+
+// RFC 4122 v4, lower-case. crypto.randomUUID가 없는 옛 브라우저(Safari <15.4, Chrome <92)용 대체.
+// rnd(n)은 길이 n의 Uint8Array를 돌려준다(시험에서 바꿔 끼울 수 있다).
+export function uuid4(c = globalThis.crypto, rnd) {
+  if (!rnd && typeof c?.randomUUID === 'function') return c.randomUUID();
+  const b = rnd ? rnd(16) : c.getRandomValues(new Uint8Array(16));
+  b[6] = (b[6] & 0x0f) | 0x40;
+  b[8] = (b[8] & 0x3f) | 0x80;
+  const h = Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
 }

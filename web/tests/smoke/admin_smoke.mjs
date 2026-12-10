@@ -194,6 +194,7 @@ ok((await pg.textContent('#settingsErr')) === '요청 내용이 올바르지 않
 await pg.fill('#classList input', '2027-06-30');
 await pg.click('#classList button'); await pg.waitForTimeout(200);
 ok(last().action === 'set_class_end' && last().class_id === 'c1' && last().project_end_date === '2027-06-30', 'set_class_end');
+ok((await pg.textContent('#purgeBtn')) === '보관 기간 지난 그림·제출 파일 정리', 'purge button wording');
 await pg.click('#purgeBtn');
 await pg.waitForFunction(() => document.getElementById('purgeOut').textContent.startsWith('끝났어요'));
 ok(sent.filter((s) => s.body.action === 'purge_storage').length === 3, 'purge repeated while full batches');

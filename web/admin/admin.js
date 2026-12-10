@@ -570,9 +570,9 @@ function renderSubs() {
     const ask = subConfirm === x.id;
     return h('tr', { 'data-id': x.id },
       td(s?.code ?? '—'), td(s?.nickname ?? ''), td(x.file_name), td(x.memo), td(formatSize(x.size_bytes), 'num'), td(formatDate(x.created_at)),
-      h('td', {}, ask
+      h('td', {}, h('div', { class: 'acts' }, ...(ask
         ? [h('span', { text: '정말 지울까요? ' }), h('button', { type: 'button', class: 'btn s d', 'data-act': 'yes', text: '지우기' }), h('button', { type: 'button', class: 'btn s', 'data-act': 'no', text: '아니요' })]
-        : [h('button', { type: 'button', class: 'btn s', 'data-act': 'get', text: '받기' }), h('button', { type: 'button', class: 'btn s d', 'data-act': 'del', text: '지우기' })]));
+        : [h('button', { type: 'button', class: 'btn s', 'data-act': 'get', text: '받기' }), h('button', { type: 'button', class: 'btn s d', 'data-act': 'del', text: '지우기' })]))));
   }) : [h('tr', {}, h('td', { colspan: 7, class: 'empty', text: '아직 제출한 파일이 없어요.' }))]));
 }
 function subErr(t) { $('subErr').textContent = t; $('subErr').hidden = !t; }

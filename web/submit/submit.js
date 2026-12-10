@@ -1,5 +1,5 @@
 import { sb, requireStudent, logout } from '../app.js';
-import { E_CONSENT, E_COUNT, MAX_FILES, BAD_NAME, checkFile, extOf, formatDate, formatSize } from './model.js';
+import { E_CONSENT, E_COUNT, MAX_FILES, BAD_NAME, checkFile, extOf, formatDate, formatSize, uuid4 } from './model.js';
 
 const $ = (id) => document.getElementById(id);
 let me = null;
@@ -82,9 +82,10 @@ async function upload(ev) {
   setErr('');
   lock(true);
   const ext = extOf(file.name);
-  const path = `${me.id}/${crypto.randomUUID()}.${ext}`;
+  let path = '';
   let uploaded = false;
   try {
+    path = `${me.id}/${uuid4()}.${ext}`;
     const up = await sb.storage.from('submissions').upload(path, file, { upsert: false, contentType: file.type || 'application/octet-stream' });
     if (up.error) throw up.error;
     uploaded = true;
@@ -96,11 +97,16 @@ async function upload(ev) {
     $('memo').value = '';
     await load();
   } catch (e) {
-    if (uploaded) { try { await sb.storage.from('submissions').remove([path]); } catch { /* 남아도 학생 폴더 안 */ } }
+    let leftover = false;
+    if (uploaded) {
+      try { leftover = !!(await sb.storage.from('submissions').remove([path])).error; } catch { leftover = true; }
+    }
     const msg = String(e?.message ?? '');
-    if (msg === 'too_many') setErr(E_COUNT);
-    else if (e?.code === '23514') setErr(BAD_NAME);
-    else setErr('올리지 못했어요. 잠시 뒤에 다시 해 주세요');
+    let shown;
+    if (msg === 'too_many') shown = E_COUNT;
+    else if (e?.code === '23514') shown = BAD_NAME;
+    else shown = '올리지 못했어요. 잠시 뒤에 다시 해 주세요';
+    setErr(leftover ? `${shown} (정리하지 못한 파일이 있어요. 강사님께 말씀해 주세요)` : shown);
   } finally {
     lock(false);
   }

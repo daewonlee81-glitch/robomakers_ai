@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ALLOWED_EXT, MAX_BYTES, MAX_FILES, BAD_NAME, extOf, checkFile, formatSize, formatDate } from '../submit/model.js';
+import { ALLOWED_EXT, MAX_BYTES, MAX_FILES, BAD_NAME, extOf, checkFile, formatSize, formatDate, uuid4 } from '../submit/model.js';
 
 const E_FMT = '이 파일 형식은 올릴 수 없어요';
 const E_SIZE = '20MB보다 큰 파일은 올릴 수 없어요';
@@ -41,4 +41,22 @@ test('formatSize', () => {
 test('formatDate KST', () => {
   assert.equal(formatDate('2026-12-10T15:30:00Z'), '12월 11일');
   assert.equal(formatDate('2026-12-10T14:30:00Z'), '12월 10일');
+});
+test('formatDate adds year when KST year differs from now', () => {
+  const now = Date.parse('2026-12-11T00:00:00Z');
+  assert.equal(formatDate('2026-12-10T15:30:00Z', now), '12월 11일');
+  assert.equal(formatDate('2027-01-04T15:00:00Z', Date.parse('2026-12-20T00:00:00Z')), '2027년 1월 5일');
+  assert.equal(formatDate('2025-12-31T14:59:00Z', now), '2025년 12월 31일');
+  // KST boundary: 2026-12-31T15:00Z is already 2027-01-01 in KST
+  assert.equal(formatDate('2026-12-31T15:00:00Z', Date.parse('2026-12-31T14:00:00Z')), '2027년 1월 1일');
+  assert.equal(formatDate('2026-12-31T15:00:00Z', Date.parse('2026-12-31T15:00:00Z')), '1월 1일');
+});
+test('uuid4 fallback format', () => {
+  const V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+  assert.equal(uuid4({}, () => new Uint8Array(16).fill(255)), 'ffffffff-ffff-4fff-bfff-ffffffffffff');
+  assert.equal(uuid4({}, () => new Uint8Array(16)), '00000000-0000-4000-8000-000000000000');
+  const c = { getRandomValues: (a) => { for (let i = 0; i < a.length; i++) a[i] = (i * 37 + 11) & 255; return a; } };
+  assert.match(uuid4(c), V4);
+  assert.match(uuid4({ getRandomValues: globalThis.crypto.getRandomValues.bind(globalThis.crypto) }), V4);
+  assert.equal(uuid4({ randomUUID: () => 'x' }), 'x');
 });
