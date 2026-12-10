@@ -76,6 +76,13 @@ input:focus-visible, textarea:focus-visible, button:focus-visible, a:focus-visib
 .rules { padding-left: 1.2em; margin: 0; }
 .rules li { margin: 8px 0; }
 .hidden { display: none !important; }
+.ai-intro { box-shadow: none; background: var(--bg); }
+.ai-intro h2 { font-size: 1.2rem; }
+.ai-intro p { margin: 0 0 10px; }
+.ai-models { display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; margin: 0 0 10px; padding: 12px 14px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; }
+.ai-models dt { color: var(--muted); }
+.ai-models dd { margin: 0; text-align: right; font-weight: 700; color: var(--brand-ink); }
+.ai-intro .ai-note { margin: 0; font-size: .92rem; color: var(--muted); }
 .brand-head { display: flex; align-items: center; gap: 12px; }
 .brand-head h1 { margin: 0; }
 .logo { height: 40px; width: auto; flex: none; }

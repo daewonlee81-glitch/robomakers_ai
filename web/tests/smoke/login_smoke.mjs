@@ -34,8 +34,18 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) process
 const visible = (id) => pg.isVisible(`#${id}`);
 const seed = (o) => pg.evaluate((o) => { localStorage.clear(); for (const [k, v] of Object.entries(o)) localStorage.setItem(k, v); }, o);
 
-// 1. an elementary student left without pressing 나가기
+// 0. the login screen introduces the Claude models the helper uses (static text)
 await pg.goto(`${B}/`);
+await pg.waitForSelector('#login-card:not(.hidden)');
+{
+  const t = (await pg.isVisible('#ai-card')) ? await pg.textContent('#ai-card') : '';
+  ok(t.includes('Anthropic') && t.includes('Claude'), 'AI intro names Anthropic Claude');
+  ok(/발명 노트 피드백\s*Claude Sonnet 5\.5/.test(t), 'AI intro: invent → Claude Sonnet 5.5');
+  ok(/로봇 코드 도움\s*Claude Sonnet 5\.5/.test(t), 'AI intro: robot code → Claude Sonnet 5.5');
+  ok(/로봇 아이디어·질문\s*Claude Haiku 5\.5/.test(t), 'AI intro: robot chat → Claude Haiku 5.5');
+}
+
+// 1. an elementary student left without pressing 나가기
 await seed({
   'stub-me': JSON.stringify({ id: 's1', code: 'RM27-01', nickname: '토끼', grade_group: 'elem', role: 'student', active: true }),
   'rm-last-active': String(Date.now() - 5 * 60 * 1000),
