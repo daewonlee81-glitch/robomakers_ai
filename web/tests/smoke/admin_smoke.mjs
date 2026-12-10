@@ -144,9 +144,9 @@ await pg.click('#convList button');
 await pg.waitForSelector('.m');
 ok((await pg.$$('.m')).length === 6 && (await pg.$$('.m.blocked')).length === 2, 'only user/assistant, blocked marked');
 const labels = await pg.$$eval('#convMsgs .ai-model', (es) => es.map((e) => e.textContent));
-ok(JSON.stringify(labels) === JSON.stringify(['Claude Sonnet 5.5', 'my-odd-model']), 'model name under assistant replies (odd id verbatim, null/blocked none): ' + JSON.stringify(labels));
-const as = await pg.$eval('#convMsgs .ai-model', (e) => getComputedStyle(e).alignSelf);
-ok(/^(flex|flow)-end$/.test(as), 'model label right-aligned (' + as + ')');
+ok(JSON.stringify(labels) === JSON.stringify(['Claude Sonnet 5.5', 'my-odd-model', 'Claude Haiku 5.5']), 'model name under every assistant reply (odd id verbatim, null none, blocked shown): ' + JSON.stringify(labels));
+const edges = await pg.$eval('#convMsgs .ai-model', (e) => ({ l: e.getBoundingClientRect().right, b: e.parentElement.getBoundingClientRect().right - parseFloat(getComputedStyle(e.parentElement).paddingRight), ta: getComputedStyle(e).textAlign, parentIsAi: e.parentElement.classList.contains('assistant') }));
+ok(edges.parentIsAi && Math.abs(edges.l - edges.b) <= 4 && edges.ta === 'right', 'model label sits inside the AI bubble, right edge on its inner (padding) edge (' + JSON.stringify(edges) + ')');
 const bl = await pg.$eval('.m.blocked', (e) => getComputedStyle(e, '::before').content);
 ok(bl.includes('차단됨'), 'blocked label');
 

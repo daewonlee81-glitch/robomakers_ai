@@ -35,13 +35,14 @@ function addBubble(role, text) {
   return d;
 }
 
-function addModel(model) {
+// Label lives inside the AI bubble so its right edge matches the bubble's.
+function addModel(bubble, model) {
   const name = modelLabel(model);
-  if (!name) return;
+  if (!name || !bubble) return;
   const d = document.createElement('div');
   d.className = 'ai-model';
   d.textContent = name;
-  $('log').append(d);
+  bubble.append(d);
   scrollDown();
 }
 
@@ -127,8 +128,8 @@ async function openConv(id) {
   clearLog();
   if (error) { showNotice(LOAD_FAIL); return; }
   for (const m of data ?? []) {
-    addBubble(m.role, m.content);
-    if (m.role === 'assistant') addModel(m.model);
+    const b = addBubble(m.role, m.content);
+    if (m.role === 'assistant') addModel(b, m.model);
   }
 }
 
@@ -161,7 +162,7 @@ const ctl = createController({
     userBubble: (t) => addBubble('user', t),
     aiStart: () => { pending = ''; bubble = addBubble('ai', ''); },
     aiText: (t) => { pending = t; if (!raf) raf = requestAnimationFrame(paint); },
-    aiModel: (m) => { if (raf) cancelAnimationFrame(raf); paint(); addModel(m); },
+    aiModel: (m) => { if (raf) cancelAnimationFrame(raf); paint(); addModel(bubble, m); },
     aiCut: () => { if (raf) cancelAnimationFrame(raf); paint(); bubble?.classList.add('cut'); },
     discard: () => {
       if (raf) cancelAnimationFrame(raf);

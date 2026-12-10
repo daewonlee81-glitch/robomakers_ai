@@ -419,8 +419,8 @@ async function openConv(id, btn) {
   if (seq !== convSeq) return;
   if (!rows) { $('convMsgs').replaceChildren(h('span', { class: 'empty', text: LOAD_FAIL })); return; }
   $('convMsgs').replaceChildren(...(rows.length ? rows.flatMap((m) => {
-    const label = m.role === 'assistant' && !m.blocked ? modelLabel(m.model) : '';
-    return [h('div', { class: `m ${m.role}${m.blocked ? ' blocked' : ''}`, text: m.content }), ...(label ? [h('div', { class: 'ai-model', text: label })] : [])];
+    const label = m.role === 'assistant' ? modelLabel(m.model) : '';
+    return [h('div', { class: `m ${m.role}${m.blocked ? ' blocked' : ''}`, text: m.content }, ...(label ? [h('div', { class: 'ai-model', text: label })] : []))];
   }) : [h('span', { class: 'empty', text: '메시지가 없어요.' })]));
 }
 $('chatStudent').addEventListener('change', (e) => pickStudent(e.target.value));

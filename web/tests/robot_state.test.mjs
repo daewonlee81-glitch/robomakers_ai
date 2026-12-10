@@ -22,6 +22,7 @@ test('cut with partial text keeps bubble, restores input, shows retry hint', asy
   assert.ok(has('restoreInput', '내 코드'));
   assert.ok(has('notice', RETRY_HINT));
   assert.ok(!has('discard'));
+  assert.ok(!has('aiModel'));
   assert.equal(ctl.state.streaming, false);
   assert.ok(log.some((e) => e[0] === 'aiText' && e[1] === '부분 '));
 });
@@ -52,6 +53,13 @@ test('new conversation: first send omits id; done adopts id and reloads list', a
   assert.equal(body.conversationId, 'c9');
 });
 
+test('done reports the answering model via ui.aiModel', async () => {
+  const { ctl, log, has } = setup({ stream: async () => ({ done: { conversationId: 'c1', model: 'claude-haiku-5-5' } }) });
+  await ctl.send('hi', 'chat');
+  assert.ok(has('aiModel', 'claude-haiku-5-5'));
+  assert.equal(log.filter((e) => e[0] === 'aiModel').length, 1);
+});
+
 test('cut on first message adopts the server-created conversation when title matches', async () => {
   const text = '가'.repeat(40);
   const { ctl } = setup({
@@ -75,6 +83,7 @@ test('non-network error without text discards bubbles, shows hello on a new conv
   const { ctl, has } = setup({ stream: async () => ({ error: { code: 'daily_limit', message: '한도' } }) });
   await ctl.send('q', 'code');
   assert.ok(has('discard') && has('hello') && has('restoreInput', 'q') && has('notice', '한도'));
+  assert.ok(!has('aiModel'));
 });
 
 test('auth / not_active schedule logout; list failure keeps old list', async () => {

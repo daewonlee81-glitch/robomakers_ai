@@ -77,8 +77,8 @@ await pg.waitForFunction(() => document.getElementById('aiBtn').textContent === 
 ok((await lab()) === 'Claude Sonnet 5.5', 'new feedback shows model name (' + (await lab()) + ')');
 await pg.evaluate(() => { window.__model = 'claude-haiku-5-5-20261001'; });
 await pg.click('#aiBtn');
-await pg.waitForFunction(() => document.querySelector('#aiPanel .ai-model')?.textContent === 'Claude Haiku 5.5');
-ok(true, 'budget fallback to Haiku shows Claude Haiku 5.5');
+await pg.waitForFunction(() => document.querySelector('#aiPanel .ai-model')?.textContent === 'Claude Haiku 5.5', null, { timeout: 5000 }).catch(() => {});
+ok((await lab()) === 'Claude Haiku 5.5', 'budget fallback to Haiku shows Claude Haiku 5.5 (' + (await lab()) + ')');
 await pg.screenshot({ path: '/tmp/model-invent.png' });
 await pg.click('#rail button[data-i="3"]'); await pg.click('#rail button[data-i="4"]'); // leave and return: stored feedback
 await pg.waitForSelector('#aiPanel:not([hidden])');
