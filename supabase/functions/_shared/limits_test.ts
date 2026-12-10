@@ -15,8 +15,8 @@ Deno.test('gate', () => {
     model: 'haiku',
   });
   assertEquals(gate({ now, feature: 'robot_code', usedToday: 0, monthCost: 40, inputChars: 10, settings: s }).ok, false);
-  assertEquals(gate({ now, feature: 'robot_chat', usedToday: 0, monthCost: 0, inputChars: 12_001, settings: s }).ok === false &&
-    (gate({ now, feature: 'robot_chat', usedToday: 0, monthCost: 0, inputChars: 12_001, settings: s }) as { code: string }).code, 'too_long');
+  const tooLong = gate({ now, feature: 'robot_chat', usedToday: 0, monthCost: 0, inputChars: 12_001, settings: s });
+  assertEquals(tooLong.ok === false && tooLong.code, 'too_long');
   assertEquals(
     (gate({ now: new Date('2027-02-01T14:30:00Z'), feature: 'invent', usedToday: 0, monthCost: 0, inputChars: 10, settings: s }) as { code: string }).code,
     'outside_hours',
@@ -38,7 +38,8 @@ Deno.test('gate default models and boundaries', () => {
   // length is checked before hours
   const r = gate({ ...base, now: new Date('2027-02-01T14:30:00Z'), feature: 'invent', inputChars: 12_001 });
   assertEquals(r.ok === false && r.code, 'too_long');
-  // student limit of 0 blocks; 24 used of 15 default blocks
+  // student limit of 0 blocks; 15 used of default 15 blocks, 14 does not
   assertEquals(gate({ ...base, feature: 'invent', studentLimits: { invent: 0 } }).ok, false);
+  assertEquals(gate({ ...base, feature: 'robot_code', usedToday: 15 }).ok, false);
   assertEquals(gate({ ...base, feature: 'robot_code', usedToday: 14 }).ok, true);
 });
