@@ -18,7 +18,8 @@
 - 학생별 하루 한도: `invent` 30회 · `robot_chat` 60회 · `robot_code` 15회. 하루 기준은 한국 시간(KST) 00:00.
 - 이용 시간 07:00~23:00 KST. 밖이면 요청을 막고 안내 문구를 보인다.
 - 학원 월 예산 $40(KST 달력 월). 80%($32)에 텔레그램 알림 1회, 100%에 `robot_code` 차단·`invent`는 Haiku로 낮춤.
-- 학생 실명·연락처·학교·지도 교사 이름은 서버에 저장하지 않는다. 발명 노트의 `name`, `school`, `teacher`는 브라우저(localStorage)에만 둔다.
+- 학생 실명·연락처·학교는 서버에 저장하지 않는다. 발명 노트의 `name`, `school`은 브라우저(localStorage)에만 둔다.
+- 발명 노트에서 지도 교사 입력 칸은 없앤다. 요약서·설명서의 지도 교사 칸은 비워 두고 학생이 출력 후 손으로 적는다.
 - AI는 발명 노트 문장을 대신 써 주지 않는다. 구상도·구조 그림은 Storage에 저장만 하고 AI에 보내지 않는다. 웹 검색 도구는 쓰지 않는다.
 - 학생 로그인: 학생 코드(예: `RM27-01`) + 6자리 숫자 비밀번호. 내부 이메일 `<코드 소문자>@students.robomakers.co.kr`.
 - 화면의 모든 문구는 한국어, 초등 고학년도 읽을 수 있는 말투. 대화창 상단에 "AI 도우미와 대화 중입니다" 고정 표시.
@@ -184,7 +185,7 @@ Deno.test('maskPII', () => {
   - `STEP_GUIDE: Record<StepId, { name: string; q: string; tips?: string[]; min: number; learn?: string[] }>`, `CRIT`
   - `systemPrompt(feature: 'invent'|'robot_chat'|'robot_code', grade: GradeGroup): string`
   - `inventUserMessage(stepId: StepId, data: InventionData): string`
-  - `type InventionData` = 기존 `st`에서 `name, school, teacher, sample, sImg, img` 를 뺀 필드.
+  - `type InventionData` = 기존 `st`에서 `name, school, teacher, sample, sImg, img` 를 뺀 필드 (`teacher`는 화면에서도 없어짐).
 
 - [ ] **Step 1: 테스트 작성**
 
@@ -336,13 +337,14 @@ Deno.test('done step checks all criteria', () => {
 - [ ] **Step 1: 복사하고 기존 화면이 그대로 뜨는지 확인** (로그인 붙이기 전)
 - [ ] **Step 2: 저장 바꾸기**
   - 시작: `requireStudent()` → 그 학생의 가장 최근 `inventions` 행을 읽어 `st`로. 없으면 `SAMPLE`을 보여 주고, 첫 입력 때 새 행 생성.
-  - `name`, `school`, `teacher`는 `localStorage['rm-invent-private-<inventionId>']`에만 저장하고 서버 `data`에서 빼서 보낸다. 미리보기와 내보내기에서는 합쳐 쓴다.
+  - `name`, `school`은 `localStorage['rm-invent-private-<inventionId>']`에만 저장하고 서버 `data`에서 빼서 보낸다. 미리보기와 내보내기에서는 합쳐 쓴다.
+  - 지도 교사: '작품 정보' 단계의 `f-teacher` 입력 칸과 `SAMPLE`·`BLANK`의 `teacher`를 지운다. 미리보기·`.doc`·`.html`·`.md`·글 복사의 지도 교사 칸은 빈 칸으로 남기고, 미리보기에는 빨간 '아직 비어 있어요' 대신 회색 '출력 후 손으로 적어요'를 보인다. '작품 정보' 완료 판정(`filled`)은 그대로 작품명·이름·학교만 본다.
   - `save()`는 400ms 뒤 `sb.rpc('save_invention', {p_id, p_data, p_title, p_expected: lastUpdatedAt})`. `conflict`면 저장을 멈추고 "다른 기기에서 고친 내용이 있어요. 새로 불러올까요?" 대화 상자 *(Review Focus 1)*.
   - 「새 작품 시작」은 새 행을 만든다(옛 작품은 남김).
 - [ ] **Step 3: 그림** — `resize()` 결과를 `figures/<student_id>/<invention_id>/<sImg|img>.jpg`로 올리고 `st.sImg`/`st.img`에는 경로만. 미리보기·내보내기는 `createSignedUrl(path, 3600)`; `.doc`·`.html` 내보내기는 그림을 data URL로 받아 넣는다.
 - [ ] **Step 4: 「AI 피드백 받기」** — 글 쓰는 단계(`sMotive, idea, search, motive, purpose, origin, content, process, effect`)와 `sumDone`, `done`에 버튼. 누르면 저장을 먼저 끝내고 `chatStream({feature:'invent', inventionId, stepId})`, 답을 버튼 아래 패널에 흘려 보여 준다. 다시 열면 `st.ai[stepId]`를 보여 준다. 남은 횟수 표시. 오류 코드는 `message`를 그대로 보여 준다. `refs`, `info` 단계에는 버튼 없음.
 - [ ] **Step 5: Claude 전용 코드 제거** — `window.claude.hot`, `window.claude.use('downloads')` 대신 `<a download>` + `URL.createObjectURL`.
-- [ ] **Step 6: 확인** — 시험 학생으로: 동기 단계 글 작성 → 새로고침해도 남음 → 다른 브라우저에서 같은 계정으로 열어 이어 쓰기 → 첫 브라우저에서 저장 시 충돌 안내 → 피드백 받기에 칭찬·빠진 점·질문이 나오고 문장을 대신 쓰지 않음 → `.doc` 내보내기에 이름·학교가 들어가고 Supabase `inventions.data`에는 `name` 키가 없음(`execute_sql`로 확인).
+- [ ] **Step 6: 확인** — 시험 학생으로: 동기 단계 글 작성 → 새로고침해도 남음 → 다른 브라우저에서 같은 계정으로 열어 이어 쓰기 → 첫 브라우저에서 저장 시 충돌 안내 → 피드백 받기에 칭찬·빠진 점·질문이 나오고 문장을 대신 쓰지 않음 → `.doc` 내보내기에 이름·학교가 들어가고 지도 교사 칸은 비어 있음 → Supabase `inventions.data`에 `name`, `school`, `teacher` 키가 없음(`execute_sql`로 확인).
 - [ ] **Step 7: Commit** `feat(web): invention notebook on supabase with AI feedback`
 
 ---
