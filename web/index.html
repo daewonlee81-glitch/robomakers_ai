@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>로보메이커스 AI 도우미</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Jua&family=Noto+Sans+KR:wght@400;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <main class="wrap">
+    <h1>로보메이커스 AI 도우미</h1>
+
+    <section id="login-card" class="card">
+      <form id="login-form" autocomplete="off">
+        <label for="code">학생 코드</label>
+        <input id="code" name="code" type="text" autocapitalize="characters" autocomplete="username" spellcheck="false" required>
+        <label for="pin">비밀번호 (6자리 숫자)</label>
+        <input id="pin" name="pin" type="password" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="current-password" required>
+        <p id="login-error" class="error" role="alert"></p>
+        <button id="login-btn" class="btn" type="submit">들어가기</button>
+      </form>
+    </section>
+
+    <section id="rules-card" class="card hidden">
+      <h2>시작하기 전에 꼭 읽어요</h2>
+      <ul class="rules">
+        <li>지금 <b>AI 도우미</b>와 대화하고 있어요. 사람이 아니에요.</li>
+        <li>이름, 전화번호, 주소 같은 <b>개인정보</b>는 쓰지 않아요.</li>
+        <li>전기, 솔더링, 배터리 작업은 꼭 <b>강사님과 함께</b> 해요.</li>
+        <li>AI 도우미는 발명 노트를 대신 써 주지 않아요. 질문으로 생각을 도와줘요.</li>
+      </ul>
+      <button id="rules-ok" class="btn" type="button">알겠어요</button>
+    </section>
+
+    <section id="menu-card" class="card hidden">
+      <h2>무엇을 할까요?</h2>
+      <a class="btn" href="/invent/">발명 노트</a>
+      <a class="btn alt" href="/robot/">로봇 코딩 도우미</a>
+    </section>
+  </main>
+  <script type="module" src="/login.js"></script>
+</body>
+</html>
