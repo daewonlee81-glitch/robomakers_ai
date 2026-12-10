@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>로보메이커스 로봇 코딩 도우미</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Jua&family=Noto+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/banner.css">
+<link rel="stylesheet" href="/robot/robot.css">
+</head>
+<body>
+<header class="top">
+  <h1>로봇 코딩 도우미<small>로봇 아이디어와 코드를 AI와 함께 풀어 봐요</small></h1>
+  <div class="acts">
+    <button type="button" class="btn menu" id="listToggle" aria-expanded="false" aria-controls="convList">대화 목록</button>
+    <a class="btn" href="/invent/">발명 노트</a>
+    <button type="button" class="btn out" id="logoutBtn">나가기</button>
+  </div>
+</header>
+<div class="layout">
+  <aside class="convs" id="convList" aria-label="지난 대화">
+    <button type="button" class="btn b" id="newBtn">새 대화</button>
+    <ul id="convItems"><li class="empty">불러오고 있어요…</li></ul>
+  </aside>
+  <main class="chat">
+    <div class="log" id="log" role="log" aria-live="polite">
+      <p class="hello" id="hello">궁금한 것을 물어보세요. 코드를 붙여 넣고 “왜 안 돼요?” 하고 물어도 돼요.</p>
+    </div>
+    <form class="composer" id="form" autocomplete="off">
+      <div class="modes" role="group" aria-label="도움 종류">
+        <button type="button" class="btn mode" id="modeChat" aria-pressed="true">아이디어·질문</button>
+        <button type="button" class="btn mode" id="modeCode" aria-pressed="false">코드 작업</button>
+        <span class="left" id="remain">오늘 남은 횟수: —</span>
+      </div>
+      <label class="sr" for="input">AI 도우미에게 보낼 글</label>
+      <textarea id="input" rows="3" placeholder="여기에 질문이나 코드를 써요. 줄바꿈은 Enter, 보내기는 Ctrl+Enter (맥은 ⌘+Enter)"></textarea>
+      <div class="sendrow">
+        <span class="count" id="count">0 / 12,000</span>
+        <button type="submit" class="btn p" id="sendBtn" disabled>보내기</button>
+      </div>
+      <p class="notice" id="notice" role="alert" hidden></p>
+    </form>
+  </main>
+</div>
+<script type="module" src="/robot/robot.js"></script>
+</body>
+</html>
