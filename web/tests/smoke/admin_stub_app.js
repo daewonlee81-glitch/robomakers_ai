@@ -22,6 +22,10 @@ const D = window.__data = {
     { id: 10, conversation_id: 'v1', role: 'user', content: '안녕', blocked: false },
     { id: 11, conversation_id: 'v1', role: 'user', content: '나쁜말', blocked: true },
     { id: 12, conversation_id: 'v1', role: 'internal', content: 'ok', blocked: false },
+    { id: 13, conversation_id: 'v1', role: 'assistant', content: '답1', blocked: false, model: 'claude-sonnet-5-5' },
+    { id: 14, conversation_id: 'v1', role: 'assistant', content: '답2', blocked: false, model: 'my-odd-model' },
+    { id: 15, conversation_id: 'v1', role: 'assistant', content: '답3', blocked: false, model: null },
+    { id: 16, conversation_id: 'v1', role: 'assistant', content: '답4', blocked: true, model: 'claude-haiku-5-5' },
   ],
   flags: [
     { id: 7, direction: 'input', reason: '<u>욕설</u>', reviewed: false, created_at: day(), students: { code: 'RM27-01' }, messages: { content: '<img src=x onerror=window.__xss=3>나쁜 첫 글', feature: 'robot_chat', created_at: day() } },
@@ -41,7 +45,9 @@ function q(table) {
     let rows;
     if (table === 'messages') {
       const cid = o.f.find((x) => x[0] === 'eq' && x[1] === 'conversation_id');
+      const cols = (o.f.find((x) => x[0] === 'select')?.[1] ?? '').split(',').map((c) => c.trim());
       rows = cid ? D.convMessages.filter((m) => m.conversation_id === cid[2] && o.f.some((x) => x[0] === 'in' && x[2].includes(m.role)))
+        .map((m) => Object.fromEntries(cols.filter((c) => c in m).map((c) => [c, m[c]]))) // only selected columns, like PostgREST
         : D.messages.filter((m) => !o.f.some((x) => x[0] === 'eq' && x[1] === 'role' && m.role !== x[2]) && !o.f.some((x) => x[0] === 'eq' && x[1] === 'blocked' && m.blocked !== x[2])
           && !o.f.some((x) => x[0] === 'gte' && m.created_at < x[2]));
     } else if (table === 'students') rows = D.students.filter((s) => !o.f.some((x) => x[0] === 'eq' && x[1] === 'role' && s.role !== x[2]));

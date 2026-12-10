@@ -1,3 +1,4 @@
+import { modelLabel } from '../model_label.js';
 import { sb, requireStudent, chatStream, aiBanner, logout } from '../app.js';
 import {
   FIELDS, STEPS, WIN, LEARN, CRIT, SAMPLE, BLANK, AI_STEPS, esc, len, kws, freshState, stepIndex, formState, applyEdit,
@@ -264,7 +265,7 @@ async function saveFile(kind, ext) {
 function aiBox(s) {
   if (!AI_STEPS.includes(s.id)) return '';
   return `<div class="aibox"><button class="btn b" id="aiBtn" data-ai="${s.id}">AI 피드백 받기</button>
-  <div class="aipanel" id="aiPanel" data-step="${s.id}" hidden><span class="ailabel" id="aiLabel"></span><p class="aitext" id="aiText"></p><p class="aierr" id="aiErr" hidden></p></div>
+  <div class="aipanel" id="aiPanel" data-step="${s.id}" hidden><span class="ailabel" id="aiLabel"></span><p class="aitext" id="aiText"></p><p class="ai-model" id="aiModel" hidden></p><p class="aierr" id="aiErr" hidden></p></div>
   <p class="note" id="aiLeft"></p></div>`;
 }
 
@@ -281,6 +282,9 @@ function paintAi() {
   $('aiLabel').textContent = mine ? view.label : '';
   $('aiLabel').hidden = !text;
   $('aiText').textContent = text;
+  const model = mine && text && !err && !streaming ? modelLabel(view.model) : '';
+  $('aiModel').textContent = model;
+  $('aiModel').hidden = !model;
   $('aiErr').textContent = err;
   $('aiErr').hidden = !err;
   $('aiLeft').textContent = remainingText(remaining);
@@ -329,6 +333,7 @@ async function askAi(sid) {
   const text = streaming.text;
   if (r.done) {
     if (id === forId) ai[sid] = text;
+    if (view.stepId === sid && view.label === 'AI 피드백') view.model = r.done.model;
     const n = r.done.remaining?.invent;
     if (Number.isFinite(n)) remaining = n;
     streaming = null;

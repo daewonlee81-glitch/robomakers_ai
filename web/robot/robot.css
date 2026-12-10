@@ -35,6 +35,7 @@ button{cursor:pointer}
 .msg{max-width:min(46em,100%);padding:10px 14px;border-radius:16px;overflow-wrap:anywhere}
 .msg.user{align-self:flex-end;background:var(--brand);color:var(--on-brand);border-bottom-right-radius:4px;white-space:pre-wrap;overflow-wrap:anywhere}
 .msg.ai{align-self:flex-start;background:var(--grid);border-bottom-left-radius:4px}
+.ai-model{align-self:flex-end;margin-top:-6px;font-size:12px;color:var(--muted)}
 .msg.ai.cut::after{content:"답변이 끊겼어요";display:block;margin-top:6px;font-size:13px;color:var(--err);font-weight:700}
 .para+.para,.para+.code,.code+.para,.code+.code{margin-top:8px}
 .code{background:var(--codebg);color:var(--codeink);border-radius:10px;overflow:hidden;max-width:100%}

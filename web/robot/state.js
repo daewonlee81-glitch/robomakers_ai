@@ -45,6 +45,7 @@ export function createController({ stream, fetchList, ui }) {
     try {
       if (res.done) {
         const d = res.done;
+        ui.aiModel(d.model);
         if (d.remaining) { s.remaining = d.remaining; ui.remaining(d.remaining); }
         if (d.conversationId) s.convId = d.conversationId;
         s.streaming = false;

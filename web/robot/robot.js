@@ -1,4 +1,5 @@
 import { sb, requireStudent, chatStream, aiBanner, logout } from '../app.js';
+import { modelLabel } from '../model_label.js';
 import { createController, LIST_FAIL } from './state.js';
 import { renderMessage, lengthState, remainingText, convTitle, sendKey, TOO_LONG } from './render.js';
 
@@ -32,6 +33,16 @@ function addBubble(role, text) {
   $('log').append(d);
   scrollDown();
   return d;
+}
+
+function addModel(model) {
+  const name = modelLabel(model);
+  if (!name) return;
+  const d = document.createElement('div');
+  d.className = 'ai-model';
+  d.textContent = name;
+  $('log').append(d);
+  scrollDown();
 }
 
 function clearLog() {
@@ -109,13 +120,16 @@ async function openConv(id) {
   ctl.open(id);
   renderList();
   closeDrawer();
-  const { data, error } = await sb.from('messages').select('role,content,created_at')
+  const { data, error } = await sb.from('messages').select('role,content,created_at,model')
     .eq('conversation_id', id).in('role', ['user', 'assistant']).eq('blocked', false)
     .order('created_at');
   if (seq !== loadSeq) return;
   clearLog();
   if (error) { showNotice(LOAD_FAIL); return; }
-  for (const m of data ?? []) addBubble(m.role, m.content);
+  for (const m of data ?? []) {
+    addBubble(m.role, m.content);
+    if (m.role === 'assistant') addModel(m.model);
+  }
 }
 
 function newConv() {
@@ -147,6 +161,7 @@ const ctl = createController({
     userBubble: (t) => addBubble('user', t),
     aiStart: () => { pending = ''; bubble = addBubble('ai', ''); },
     aiText: (t) => { pending = t; if (!raf) raf = requestAnimationFrame(paint); },
+    aiModel: (m) => { if (raf) cancelAnimationFrame(raf); paint(); addModel(m); },
     aiCut: () => { if (raf) cancelAnimationFrame(raf); paint(); bubble?.classList.add('cut'); },
     discard: () => {
       if (raf) cancelAnimationFrame(raf);

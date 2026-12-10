@@ -67,5 +67,29 @@ await pg.locator('#f-name').pressSequentially('이');
 await pg.waitForTimeout(300);
 ok((await pg.evaluate((k) => localStorage.getItem(k), `rm-invent-private-${last.p_id}`)) === '{"name":"이","school":""}', 'own name kept locally');
 ok(!JSON.stringify((await pg.evaluate(() => window.__t.rpcs)).map((r) => r[1].p_data)).includes('"name"'), 'name never sent');
+// model label under the new AI feedback
+await pg.click('#rail button[data-i="4"]'); // an AI step
+await pg.waitForSelector('#aiBtn');
+const lab = () => pg.evaluate(() => { const e = document.querySelector('#aiPanel .ai-model'); return e && !e.hidden ? e.textContent : ''; });
+await pg.evaluate(() => { window.__chat = 'ok'; window.__model = 'claude-sonnet-5-5'; });
+await pg.click('#aiBtn');
+await pg.waitForFunction(() => document.getElementById('aiBtn').textContent === 'AI 피드백 받기' && document.getElementById('aiText').textContent);
+ok((await lab()) === 'Claude Sonnet 5.5', 'new feedback shows model name (' + (await lab()) + ')');
+await pg.evaluate(() => { window.__model = 'claude-haiku-5-5-20261001'; });
+await pg.click('#aiBtn');
+await pg.waitForFunction(() => document.querySelector('#aiPanel .ai-model')?.textContent === 'Claude Haiku 5.5');
+ok(true, 'budget fallback to Haiku shows Claude Haiku 5.5');
+await pg.screenshot({ path: '/tmp/model-invent.png' });
+await pg.click('#rail button[data-i="3"]'); await pg.click('#rail button[data-i="4"]'); // leave and return: stored feedback
+await pg.waitForSelector('#aiPanel:not([hidden])');
+ok((await pg.textContent('#aiLabel')) === '지난 피드백' && (await lab()) === '', '지난 피드백 has no model name');
+await pg.evaluate(() => { window.__chat = 'cut'; });
+await pg.click('#aiBtn');
+await pg.waitForSelector('#aiErr:not([hidden])');
+ok((await lab()) === '', 'stream ending in error shows no model name');
+await pg.evaluate(() => { window.__chat = 'ok'; window.__model = ''; });
+await pg.click('#aiBtn');
+await pg.waitForFunction(() => document.getElementById('aiBtn').textContent === 'AI 피드백 받기' && !document.getElementById('aiErr').textContent);
+ok((await lab()) === '', 'empty model shows nothing');
 ok(errs.length === 0, 'no console / CSP errors ' + errs.join(' | '));
 await b.close(); server.close();

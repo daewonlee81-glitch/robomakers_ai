@@ -1,5 +1,6 @@
 import { sb, requireStudent, logout } from '../app.js';
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } from '../config.js';
+import { modelLabel } from '../model_label.js';
 import {
   GRADE_LABEL, FEATURES, FEATURE_LABEL, MAX_ROWS, parseRows, pinsToTsv, createErrorText, formatUSD, formatKRW,
   budgetState, kstDayStart, todayUsage, groupCosts, parseLimitsInput, limitsText, settingsPatch, inventionView,
@@ -414,10 +415,13 @@ async function openConv(id, btn) {
   for (const b of $('convList').querySelectorAll('.btn')) b.removeAttribute('aria-current');
   btn.setAttribute('aria-current', 'true');
   $('convMsgs').replaceChildren(h('span', { class: 'empty', text: '불러오고 있어요…' }));
-  const rows = await guard(() => fetchAll(() => sb.from('messages').select('id,role,content,blocked,created_at').eq('conversation_id', id).in('role', ['user', 'assistant']).order('id')));
+  const rows = await guard(() => fetchAll(() => sb.from('messages').select('id,role,content,blocked,created_at,model').eq('conversation_id', id).in('role', ['user', 'assistant']).order('id')));
   if (seq !== convSeq) return;
   if (!rows) { $('convMsgs').replaceChildren(h('span', { class: 'empty', text: LOAD_FAIL })); return; }
-  $('convMsgs').replaceChildren(...(rows.length ? rows.map((m) => h('div', { class: `m ${m.role}${m.blocked ? ' blocked' : ''}`, text: m.content })) : [h('span', { class: 'empty', text: '메시지가 없어요.' })]));
+  $('convMsgs').replaceChildren(...(rows.length ? rows.flatMap((m) => {
+    const label = m.role === 'assistant' && !m.blocked ? modelLabel(m.model) : '';
+    return [h('div', { class: `m ${m.role}${m.blocked ? ' blocked' : ''}`, text: m.content }), ...(label ? [h('div', { class: 'ai-model', text: label })] : [])];
+  }) : [h('span', { class: 'empty', text: '메시지가 없어요.' })]));
 }
 $('chatStudent').addEventListener('change', (e) => pickStudent(e.target.value));
 

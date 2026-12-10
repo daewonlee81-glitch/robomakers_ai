@@ -1,12 +1,14 @@
-const db = { convs: [{ id: 'c-old', title: '이전 대화', created_at: '2026-12-01' }], msgs: { 'c-old': [{ role: 'user', content: '안녕' }, { role: 'assistant', content: '**반가워요**\n```py\nprint(1)\n```' }] }, calls: [], filters: [] };
+const db = { convs: [{ id: 'c-old', title: '이전 대화', created_at: '2026-12-01' }], msgs: { 'c-old': [{ role: 'user', content: '안녕' }, { role: 'assistant', content: '**반가워요**\n```py\nprint(1)\n```', model: 'claude-haiku-5-5' }, { role: 'assistant', content: '옛날 답', model: null }] }, calls: [], filters: [], selects: [] };
 window.__db = db;
 function q(table) {
-  const o = { f: [], select: () => o, order: () => o,
+  const o = { f: [], select: (c) => { o.cols = c; return o; }, order: () => o,
     eq: (k, v) => { o.f.push(['eq', k, v]); return o; }, in: (k, v) => { o.f.push(['in', k, v]); return o; },
     then: (res) => { db.filters.push([table, o.f]);
       if (table === 'conversations') return res({ data: db.convs, error: null });
       const id = o.f.find((x) => x[1] === 'conversation_id')[2];
-      return res({ data: db.msgs[id] || [], error: null }); } };
+      db.selects.push(o.cols);
+      const cols = o.cols.split(',');
+      return res({ data: (db.msgs[id] || []).map((m) => Object.fromEntries(cols.filter((c) => c in m).map((c) => [c, m[c]]))), error: null }); } };
   return o;
 }
 export const sb = { from: (t) => q(t) };
@@ -20,6 +22,6 @@ export async function chatStream(body, onDelta) {
   if (mode === 'cut') { if (!body.conversationId) db.convs.unshift({ id: 'c-cut', title: body.text.slice(0, 30), created_at: '2026-12-10' }); }
   if (mode === 'cut') return { error: { code: 'network', message: '답변이 끊겼어요. 다시 해 볼까요?' } };
   if (!body.conversationId) db.convs.unshift({ id: 'c-new', title: body.text.slice(0, 30), created_at: '2026-12-10' });
-  return { done: { type: 'done', conversationId: body.conversationId || 'c-new', remaining: { invent: 30, robot_chat: 58, robot_code: 14 } } };
+  return { done: { type: 'done', conversationId: body.conversationId || 'c-new', model: 'claude-sonnet-5-5', remaining: { invent: 30, robot_chat: 58, robot_code: 14 } } };
 }
 export function aiBanner() { const b = document.createElement('div'); b.className = 'ai-banner'; b.textContent = 'AI 도우미와 대화 중입니다'; document.body.prepend(b); }

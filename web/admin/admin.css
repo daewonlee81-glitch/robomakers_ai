@@ -76,6 +76,7 @@ legend{font-weight:700;padding:0 6px}
 .m{padding:8px 12px;border-radius:12px;white-space:pre-wrap;overflow-wrap:anywhere}
 .m.user{background:var(--brand);color:var(--on-brand);align-self:flex-end}
 .m.assistant{background:var(--grid);align-self:flex-start}
+.ai-model{align-self:flex-end;margin-top:-4px;font-size:12px;color:var(--muted)}
 .m.blocked{opacity:.5;font-style:italic}
 .flag-text{min-width:16em;max-width:40em;max-height:12em;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
 .m.blocked::before{content:"차단됨 · ";font-weight:700;color:var(--err)}

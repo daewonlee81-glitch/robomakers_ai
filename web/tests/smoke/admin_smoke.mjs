@@ -142,7 +142,11 @@ ok(t.includes('<b>화분</b>') && t.includes('AI 피드백') && t.includes('<i>�
 ok((await pg.evaluate(() => window.__xss)) === undefined, 'no XSS from invention');
 await pg.click('#convList button');
 await pg.waitForSelector('.m');
-ok((await pg.$$('.m')).length === 2 && (await pg.$$('.m.blocked')).length === 1, 'only user/assistant, blocked marked');
+ok((await pg.$$('.m')).length === 6 && (await pg.$$('.m.blocked')).length === 2, 'only user/assistant, blocked marked');
+const labels = await pg.$$eval('#convMsgs .ai-model', (es) => es.map((e) => e.textContent));
+ok(JSON.stringify(labels) === JSON.stringify(['Claude Sonnet 5.5', 'my-odd-model']), 'model name under assistant replies (odd id verbatim, null/blocked none): ' + JSON.stringify(labels));
+const as = await pg.$eval('#convMsgs .ai-model', (e) => getComputedStyle(e).alignSelf);
+ok(/^(flex|flow)-end$/.test(as), 'model label right-aligned (' + as + ')');
 const bl = await pg.$eval('.m.blocked', (e) => getComputedStyle(e, '::before').content);
 ok(bl.includes('차단됨'), 'blocked label');
 
