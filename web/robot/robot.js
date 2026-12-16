@@ -1,7 +1,7 @@
 import { sb, requireStudent, chatStream, aiBanner, logout } from '../app.js';
 import { modelLabel } from '../model_label.js';
 import { createController, LIST_FAIL } from './state.js';
-import { renderMessage, lengthState, remainingText, convTitle, sendKey, TOO_LONG } from './render.js';
+import { renderMessage, lengthState, remainingText, convTitle, sendKey, TOO_LONG, queryPrefill } from './render.js';
 
 const $ = (id) => document.getElementById(id);
 const MODES = { chat: 'robot_chat', code: 'robot_code' };
@@ -228,6 +228,13 @@ async function init() {
     if (sendKey(e)) { e.preventDefault(); send(); }
   });
   $('form').addEventListener('submit', (e) => { e.preventDefault(); send(); });
+  // 시제품 가이드 등에서 넘긴 질문 머리말 (?q=). 새로고침해도 다시 채우지 않도록 주소에서 지움.
+  const pre = queryPrefill(location.search);
+  if (pre) {
+    $('input').value = pre;
+    history.replaceState(null, '', location.pathname);
+    $('input').focus();
+  }
   updateInput();
   ctl.setList([]);
   await ctl.refresh();

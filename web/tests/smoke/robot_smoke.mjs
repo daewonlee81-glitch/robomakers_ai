@@ -125,6 +125,16 @@ await p2.route(`${B}/app.js`, (r) => r.fulfill({ contentType: 'text/javascript',
 await p2.route(`${B}/invent/`, (r) => r.fulfill({ contentType: 'text/html', body: 'invent' }));
 await p2.goto(`${B}/robot/`); await p2.waitForURL('**/invent/');
 ok(true, 'elem redirected to /invent/');
+// ?q= prefill from the prototype guide
+const p3 = await ctx.newPage();
+p3.on('pageerror', (e) => errs.push('pageerror ' + e.message));
+await p3.route('**/fonts.googleapis.com/**', (r) => r.fulfill({ status: 200, contentType: 'text/css', body: '' }));
+await p3.route(`${B}/app.js`, (r) => r.fulfill({ contentType: 'text/javascript', body: STUB }));
+await p3.goto(`${B}/robot/?q=${encodeURIComponent('[시제품 가이드 · 1장 자료 찾기] ')}`);
+await p3.waitForSelector('#convItems button');
+ok(await p3.inputValue('#input') === '[시제품 가이드 · 1장 자료 찾기] ', 'q prefills the question box');
+ok(!(await p3.isDisabled('#sendBtn')), 'send enabled after prefill');
+ok(new URL(p3.url()).search === '', 'q removed from the address');
 console.log('errors:', errs);
 ok(errs.length === 0, 'no console/CSP errors');
 await b.close();

@@ -77,3 +77,11 @@ export function remainingText(r) {
 export const convTitle = (c) => String(c?.title ?? '').trim() || '새 대화';
 
 export const sendKey = (e) => Boolean(e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !e.isComposing);
+
+export const PREFILL_MAX = 200;
+/** 다른 화면이 ?q= 로 넘긴 질문 머리말. 앞 공백만 정리하고 200자에서 자름. 없으면 ''. */
+export function queryPrefill(search) {
+  let q = '';
+  try { q = new URLSearchParams(search).get('q') ?? ''; } catch { return ''; }
+  return [...q.trimStart()].slice(0, PREFILL_MAX).join('');
+}

@@ -119,3 +119,13 @@ test('sendKey: only Ctrl/Cmd+Enter sends, not during IME composition', () => {
   assert.equal(sendKey({ key: 'Enter', ctrlKey: true, isComposing: true }), false);
   assert.equal(sendKey({ key: 'a', ctrlKey: true }), false);
 });
+
+test('queryPrefill', async () => {
+  const { queryPrefill, PREFILL_MAX } = await import('../robot/render.js');
+  assert.equal(PREFILL_MAX, 200);
+  assert.equal(queryPrefill('?q=%5B%EC%8B%9C%5D%20'), '[시] ');
+  assert.equal(queryPrefill('?q=' + 'ㄱ'.repeat(300)), 'ㄱ'.repeat(200));
+  assert.equal(queryPrefill('?q=%20%20abc'), 'abc');
+  assert.equal(queryPrefill(''), '');
+  assert.equal(queryPrefill('?x=1'), '');
+});
