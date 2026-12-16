@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="/assets/favicon.png">
+<title>시제품 가이드 · 로보메이커스</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Jua&family=Noto+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/proto/proto.css">
+</head>
+<body>
+<header class="top">
+  <img src="/assets/logo.png" alt="로보메이커스" class="logo" width="40" height="40">
+  <h1>시제품 가이드<small>발명 아이디어를 움직이는 시제품으로</small></h1>
+  <div class="acts">
+    <a class="btn" href="/invent/">발명 노트</a>
+    <a class="btn" id="robotLink" href="/robot/" hidden>로봇 코딩 도우미</a>
+    <a class="btn" href="/submit/">작품 제출</a>
+    <button type="button" class="btn out" id="logoutBtn">나가기</button>
+  </div>
+</header>
+
+<main>
+  <section class="scope" id="scope" aria-label="안전 약속">
+    <h2>먼저 안전 약속</h2>
+    <p data-for="elem" hidden><b>납땜과 전원 연결은 학원에서 강사님과 함께할 때만 해요.</b> 집에서는 자료 찾기와 부품 고르기(1·2장)까지만 해요. 리튬 배터리는 쓰지 않아요.</p>
+    <p data-for="older" hidden><b>집에서 납땜이나 전원 작업을 할 때는 먼저 보호자에게 알리고, 보호자가 집에 계실 때 해요.</b> 처음 하는 작업은 학원에서 강사님과 먼저 연습해요. 가정용 전기(콘센트·220V)는 절대 직접 다루지 않아요.</p>
+  </section>
+
+  <nav class="toc" aria-label="장 목차">
+    <ol id="toc"></ol>
+  </nav>
+
+  <!-- 1장 -->
+  <section class="card ch" id="ch-git" aria-labelledby="t-git">
+    <p class="no">1장</p>
+    <h2 id="t-git">깃허브에서 자료 찾기</h2>
+    <p class="lead">깃허브(GitHub)는 전 세계 메이커들이 코드와 회로 자료를 올려 두는 곳이에요. 계정이 없어도 볼 수 있어요. 남이 만든 자료를 그대로 믿지 말고, 아래 순서로 확인해요.</p>
+    <ol class="steps">
+      <li><b>영어로 검색해요.</b> 부품 이름과 보드 이름을 함께 써요. 예: <code>soil moisture sensor arduino</code>, <code>capacitive soil sensor esp32</code></li>
+      <li><b>README부터 읽어요.</b> 저장소 첫 화면 아래의 설명이에요. 무엇을 하는지, 필요한 부품, 배선도와 핀 번호가 있는지 봐요. 영어가 어려우면 번역기를 써도 돼요.</li>
+      <li><b>믿을 만한지 살펴봐요.</b> 맨 위의 마지막으로 고친 날짜(최근 1~2년이면 좋아요), <i>Issues</i>(질문 게시판)에 나와 같은 문제가 있는지, <i>examples</i>(예제) 폴더가 있는지 봐요. 별(★) 개수는 참고만 해요.</li>
+      <li><b>내 보드와 맞는지 확인해요.</b> 보드 이름, 전압(3.3V 또는 5V), 핀 번호가 내 것과 다르면 그대로 따라 하면 안 돼요.</li>
+      <li><b>라이선스를 확인해요.</b> <i>LICENSE</i> 파일에 써도 되는 조건이 있어요. MIT·Apache는 출처를 밝히면 쓸 수 있어요. GPL은 고친 코드를 남에게 나눠 줄 때 같은 조건으로 공개해야 해요. 라이선스가 없으면 강사님께 물어봐요.</li>
+      <li><b>안전하게 받아요.</b> 코드는 초록색 <i>Code → Download ZIP</i>이나 아두이노 IDE의 라이브러리 관리자로 받아요. <b>.exe 같은 실행 파일은 받거나 실행하지 않아요.</b></li>
+      <li><b>출처를 적어요.</b> 저장소 주소는 「참고 자료」에, 내가 바꾼 부분은 「제작 과정」에 적어요. 면담에서 “어디까지 내가 했는지” 설명할 수 있어야 해요.</li>
+    </ol>
+    <h3>확인 목록</h3>
+    <ul class="checks" data-ch="git"></ul>
+    <div class="foot">
+      <p class="note-link">📒 발명 노트 「참고 자료」·「제작 과정」에 적어요. <a href="/invent/">발명 노트 열기</a></p>
+      <a class="btn b ask" data-ch="git" hidden>AI에게 물어보기</a>
+      <p class="ask-teacher" hidden>궁금한 점은 강사님께 물어보세요.</p>
+    </div>
+  </section>
+
+  <!-- 2장 -->
+  <section class="card ch" id="ch-parts" aria-labelledby="t-parts">
+    <p class="no">2장</p>
+    <h2 id="t-parts">부품 비교해서 고르기</h2>
+    <p class="lead">같은 일을 하는 부품도 종류가 여러 가지예요. 표로 비교해서 고르면, 면담에서 “왜 이 부품을 골랐나요?”에 자신 있게 답할 수 있어요.</p>
+    <h3>무엇을 비교할까요?</h3>
+    <ul class="dots">
+      <li><b>동작 전압</b>: 3.3V용인지 5V용인지. 내 보드와 맞아야 해요.</li>
+      <li><b>소비 전류</b>: 얼마나 많은 전기를 쓰는지(mA). 모터처럼 큰 부품은 보드 핀에 바로 연결하지 않고 <b>모터 드라이버</b>를 거쳐요.</li>
+      <li><b>신호 방식</b>: 디지털(켜짐·꺼짐), 아날로그(숫자 값), I2C 같은 통신 중 무엇인지.</li>
+      <li><b>크기·무게, 값·구하기</b>: 내 작품 안에 들어가는지, 예비로 하나 더 살 수 있는지.</li>
+      <li><b>예제·라이브러리</b>: 1장에서 찾은 자료가 있는 부품이 시작하기 쉬워요.</li>
+    </ul>
+    <p class="tip">💡 전압과 전류는 쇼핑몰 설명보다 <b>데이터시트</b>(부품 설명서)에서 확인해요. 3.3V 보드(ESP32 등)에 5V 신호를 바로 넣으면 고장 날 수 있어요.</p>
+    <h3>예: 흙 수분 센서 두 가지</h3>
+    <div class="tbl">
+      <table class="t">
+        <thead><tr><th scope="col">비교</th><th scope="col">저항식</th><th scope="col">정전용량식</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">원리</th><td>흙에 꽂은 두 금속 막대 사이로 전기가 얼마나 흐르는지 재요</td><td>흙의 물기에 따라 바뀌는 정전용량을 재요</td></tr>
+          <tr><th scope="row">오래 쓰면</th><td>막대가 녹슬어 값이 달라져요</td><td>전극이 막으로 덮여 있어 녹이 덜 슬어요</td></tr>
+          <tr><th scope="row">값</th><td>더 싸요</td><td>조금 더 비싸요</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <h3>내 비교표</h3>
+    <p class="hint">후보 부품 이름을 쓰고 칸을 채워요. 이 컴퓨터에만 저장돼요.</p>
+    <div class="tbl">
+      <table class="t cmp" id="cmp">
+        <thead><tr><th scope="col">비교</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+    <label for="why">고른 부품과 이유 (한 문장)</label>
+    <textarea id="why" rows="2" maxlength="200" placeholder="예: 오래 써도 녹이 덜 슬어서 정전용량식을 골랐다."></textarea>
+    <div class="row">
+      <button type="button" class="btn" id="copyCmp">노트용으로 복사</button>
+      <span class="copied" id="copied" role="status"></span>
+    </div>
+    <h3>확인 목록</h3>
+    <ul class="checks" data-ch="parts"></ul>
+    <div class="foot">
+      <p class="note-link">📒 고른 이유는 발명 노트 「구조와 원리」에 적어요. <a href="/invent/">발명 노트 열기</a></p>
+      <a class="btn b ask" data-ch="parts" hidden>AI에게 물어보기</a>
+      <p class="ask-teacher" hidden>궁금한 점은 강사님께 물어보세요.</p>
+    </div>
+  </section>
+
+  <!-- 3장 -->
+  <section class="card ch" id="ch-solder" aria-labelledby="t-solder">
+    <p class="no">3장</p>
+    <h2 id="t-solder">전선 납땜하기</h2>
+    <p class="warn" data-for="elem" hidden>⚠️ 납땜은 <b>학원에서 강사님과 함께할 때만</b> 해요. 인두 끝은 300℃가 넘어요.</p>
+    <p class="warn" data-for="older" hidden>⚠️ 인두 끝은 300℃가 넘어요. 집에서는 <b>보호자가 계실 때</b>만 하고, 처음은 학원에서 강사님과 연습해요.</p>
+    <h3>준비물</h3>
+    <ul class="dots cols">
+      <li>온도 조절 인두 (강사님이 정해 준 온도)</li>
+      <li>인두 받침대</li>
+      <li>실납 (강사님이 준 것)</li>
+      <li>젖은 스펀지나 황동 수세미</li>
+      <li>보안경</li>
+      <li>집게 스탠드(헬핑 핸즈)</li>
+      <li>와이어 스트리퍼</li>
+      <li>수축 튜브</li>
+      <li>환기 (창문, 연기 흡입기)</li>
+    </ul>
+    <h3>순서</h3>
+    <ol class="steps">
+      <li><b>준비해요.</b> 보안경을 쓰고, 창문을 열고, 책상 위 종이와 플라스틱을 치워요. 인두는 언제나 받침대에 꽂아 둬요.</li>
+      <li><b>피복을 벗겨요.</b> 와이어 스트리퍼로 전선 끝 5~7mm 정도만 벗겨요.</li>
+      <li><b>수축 튜브를 먼저 끼워요.</b> 붙인 다음에는 끼울 수 없어요. 가장 많이 잊는 단계예요!</li>
+      <li><b>예비 납을 입혀요.</b> 두 전선 끝에 납을 얇게 입혀 두면 잘 붙어요.</li>
+      <li><b>고정하고 붙여요.</b> 집게로 두 전선을 고정하고, 인두로 이음새를 1~2초 데운 뒤 <b>인두가 아니라 이음새에</b> 납을 대요. 납이 스며들면 납을 먼저 떼고 인두를 떼요.</li>
+      <li><b>움직이지 않고 식혀요.</b> 굳기 전에 흔들리면 냉납이 돼요.</li>
+      <li><b>수축 튜브를 덮어요.</b> 이음새 위로 밀고 열풍기로 줄여요. 라이터는 쓰지 않아요.</li>
+      <li><b>정리해요.</b> 인두 전원을 끄고 받침대에서 완전히 식혀요. 납을 만졌으니 <b>손을 비누로 씻어요.</b></li>
+    </ol>
+    <h3>잘된 납땜, 잘못된 납땜</h3>
+    <div class="joints">
+      <figure class="ok">
+        <svg viewBox="0 0 120 90" role="img" aria-label="잘된 납땜: 매끈하고 반짝이는 원뿔 모양">
+          <rect x="10" y="70" width="100" height="8" rx="2" fill="#2E7D4F"/>
+          <rect x="57" y="10" width="6" height="62" fill="#B87333"/>
+          <path d="M34 70 Q60 22 86 70 Z" fill="#C9CED6" stroke="#8A93A0" stroke-width="2"/>
+          <path d="M50 58 Q58 40 64 36" stroke="#FFFFFF" stroke-width="3" fill="none" stroke-linecap="round"/>
+        </svg>
+        <figcaption><b>좋아요</b> 매끈하고 반짝이는 원뿔(화산) 모양</figcaption>
+      </figure>
+      <figure class="bad">
+        <svg viewBox="0 0 120 90" role="img" aria-label="냉납: 회색이고 울퉁불퉁함">
+          <rect x="10" y="70" width="100" height="8" rx="2" fill="#2E7D4F"/>
+          <rect x="57" y="10" width="6" height="62" fill="#B87333"/>
+          <path d="M38 70 L44 58 L50 62 L55 48 L64 54 L70 46 L76 60 L82 70 Z" fill="#8C8F94" stroke="#5E6268" stroke-width="2"/>
+        </svg>
+        <figcaption><b>냉납</b> 회색이고 울퉁불퉁해요. 다시 데워요</figcaption>
+      </figure>
+      <figure class="bad">
+        <svg viewBox="0 0 120 90" role="img" aria-label="뭉침: 납이 공처럼 뭉쳐 붙지 않음">
+          <rect x="10" y="70" width="100" height="8" rx="2" fill="#2E7D4F"/>
+          <rect x="57" y="10" width="6" height="62" fill="#B87333"/>
+          <circle cx="60" cy="50" r="17" fill="#C9CED6" stroke="#8A93A0" stroke-width="2"/>
+        </svg>
+        <figcaption><b>뭉침</b> 공처럼 떠 있어요. 납이 너무 많아요</figcaption>
+      </figure>
+      <figure class="bad">
+        <svg viewBox="0 0 120 90" role="img" aria-label="브리지: 옆 핀과 납이 이어짐">
+          <rect x="10" y="70" width="100" height="8" rx="2" fill="#2E7D4F"/>
+          <rect x="35" y="20" width="6" height="52" fill="#B87333"/>
+          <rect x="79" y="20" width="6" height="52" fill="#B87333"/>
+          <path d="M24 70 Q38 46 52 62 Q60 56 68 62 Q82 46 96 70 Z" fill="#C9CED6" stroke="#D93A2F" stroke-width="2.5"/>
+        </svg>
+        <figcaption><b>브리지</b> 옆 핀과 이어졌어요. 합선 위험!</figcaption>
+      </figure>
+    </div>
+    <p class="tip">🔥 <b>데었을 때</b>: 바로 흐르는 시원한 물에 20분 동안 식히고, 강사님이나 보호자에게 알려요. 얼음을 직접 대지 않아요.</p>
+    <h3>확인 목록</h3>
+    <ul class="checks" data-ch="solder"></ul>
+    <div class="foot">
+      <p class="note-link">📒 몇 번 시도했고 무엇을 고쳤는지 발명 노트 「제작 과정」에 적어요. <a href="/invent/">발명 노트 열기</a></p>
+      <p class="ask-teacher show">납땜 방법이 궁금하면 강사님께 직접 물어보세요. AI 도우미는 납땜 방법을 알려 주지 않아요.</p>
+    </div>
+  </section>
+
+  <!-- 4장 -->
+  <section class="card ch" id="ch-power" aria-labelledby="t-power">
+    <p class="no">4장</p>
+    <h2 id="t-power">전원 안전하게 다루기</h2>
+    <p class="warn" data-for="elem" hidden>⚠️ 배터리 연결과 처음 전원 켜기는 <b>강사님과 함께</b> 해요.</p>
+    <p class="warn" data-for="older" hidden>⚠️ 처음 전원을 켤 때는 아래 확인 목록을 모두 체크한 뒤에 켜요.</p>
+    <h3>다섯 가지 약속</h3>
+    <ol class="steps">
+      <li><b>전압을 맞춰요.</b> 부품의 동작 전압과 전원의 전압이 같아야 해요. 3.3V 부품에 5V를 넣으면 고장 나요.</li>
+      <li><b>+와 −를 확인해요.</b> 보통 빨강이 +, 검정이 −예요. 거꾸로 연결하면 부품이 탈 수 있어요.</li>
+      <li><b>합선(쇼트)을 막아요.</b> +와 −가 바로 닿으면 전선이 뜨거워지고 불이 날 수 있어요. 드러난 전선은 수축 튜브나 절연 테이프로 감싸요.</li>
+      <li><b>전류를 생각해요.</b> 모터·서보처럼 힘을 쓰는 부품은 보드 핀이 아니라 따로 전원과 모터 드라이버로 움직여요. 이때 두 전원의 −(GND)는 서로 연결해요.</li>
+      <li><b>바로 끌 수 있게 해요.</b> 전원 스위치를 달거나, 쉽게 뽑을 수 있게 연결해요.</li>
+    </ol>
+    <h3>어떤 전원을 쓸까요?</h3>
+    <div class="tbl">
+      <table class="t">
+        <thead><tr><th scope="col">전원</th><th scope="col">특징</th><th scope="col">약속</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">AA 건전지<br><small>1.5V × 개수</small></th><td>가장 안전해요. 첫 시제품에 추천해요.</td><td>새 건전지와 헌 건전지를 섞지 않아요.</td></tr>
+          <tr><th scope="row">USB<br><small>5V</small></th><td>컴퓨터나 보조배터리로 보드를 실험하기 좋아요.</td><td>모터는 USB 전원에 바로 연결하지 않아요.</td></tr>
+          <tr><th scope="row">리튬 배터리<br><small>3.7V (18650, 리포)</small></th><td>힘이 세지만 잘못 다루면 불이 날 수 있어요.</td><td><span data-for="elem" hidden><b>초등은 쓰지 않아요.</b></span><span data-for="older" hidden>보호회로가 있는 제품과 전용 충전기만 써요. 충전하는 동안 자리를 비우지 않아요. 부풀거나 찌그러지면 바로 쓰지 않고 강사님께 드려요.</span></td></tr>
+          <tr><th scope="row">가정용 전기<br><small>콘센트 220V</small></th><td>감전 위험이 커요.</td><td><b>절대 직접 다루지 않아요.</b> KC 인증 어댑터만 써요.</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <h3>처음 전원을 켤 때</h3>
+    <ol class="steps">
+      <li>배선을 회로도와 한 줄씩 비교해요.</li>
+      <li>멀티미터(소리 나는 도통 검사)로 +와 − 사이가 붙어 있지 않은지 확인해요.</li>
+      <li>처음에는 건전지나 USB처럼 약한 전원으로 켜요.</li>
+      <li>켠 뒤 10초 동안 뜨거운 곳, 타는 냄새, 연기가 없는지 지켜봐요.</li>
+    </ol>
+    <p class="tip">🚨 <b>뜨겁거나 냄새·연기가 나면</b> 바로 전원을 빼고, 부품을 만지지 말고, 강사님이나 보호자에게 알려요. 배터리에서 연기가 나면 가까이 가지 말고 어른을 불러요. 불이 번지면 119에 신고해요.</p>
+    <h3>확인 목록</h3>
+    <ul class="checks" data-ch="power"></ul>
+    <div class="foot">
+      <p class="note-link">📒 어떤 전원을 왜 골랐는지 발명 노트 「구조와 원리」에 적어요. <a href="/invent/">발명 노트 열기</a></p>
+      <p class="ask-teacher show">배터리·전원 연결 방법은 강사님께 직접 물어보세요.</p>
+    </div>
+  </section>
+</main>
+<div class="toast" id="toast" role="status" hidden></div>
+<script type="module" src="/proto/proto.js"></script>
+</body>
+</html>

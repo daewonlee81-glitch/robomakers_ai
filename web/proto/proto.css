@@ -1,0 +1,79 @@
+/* 시제품 가이드: styles.css 와 같은 팔레트(로고 파랑 + 모눈종이) */
+:root{color-scheme:light;--brand:#2E6ABF;--brand-ink:#1F4E99;--bg:#F5F8FD;--card:#FFFFFF;--ink:#1A2333;--muted:#5A6578;--line:#D9E3F2;--err:#D93A2F;--on-brand:#FFFFFF;--grid:#E6EEF9}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);background-image:linear-gradient(var(--grid) 1px,transparent 1px),linear-gradient(90deg,var(--grid) 1px,transparent 1px);background-size:24px 24px;color:var(--ink);font:16px/1.6 "Noto Sans KR",system-ui,sans-serif;overflow-x:clip;min-height:100vh}
+h1,h2{font-family:Jua,"Noto Sans KR",sans-serif;font-weight:400}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:3px solid var(--brand);outline-offset:2px}
+.top :focus-visible{outline-color:#fff}
+.top{background:var(--brand);color:var(--on-brand);padding:12px max(4vw,16px);display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.top .logo{box-sizing:border-box;height:40px;width:auto;flex:none;background:#fff;border-radius:10px;padding:3px}
+.top h1{margin:0;font-size:clamp(22px,3vw,30px);line-height:1.1;flex:1 1 240px}
+.top h1 small{display:block;font:500 13px/1.4 "Noto Sans KR",sans-serif;opacity:.85;margin-top:4px}
+.acts{display:flex;gap:8px;flex-wrap:wrap}
+.btn{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:8px 16px;border-radius:12px;border:2px solid var(--line);background:var(--card);color:var(--ink);font-weight:700;text-decoration:none}
+.btn.b{background:var(--brand);border-color:var(--brand);color:var(--on-brand)}
+.btn.danger{background:var(--err);border-color:var(--err);color:var(--on-brand)}
+.btn:disabled{opacity:.55;cursor:default}
+.top .btn{border-color:transparent}
+.top .btn.out{background:transparent;color:var(--on-brand);border-color:color-mix(in srgb,var(--on-brand) 60%,transparent)}
+main{max-width:860px;margin:0 auto;padding:clamp(16px,3vw,32px) max(4vw,16px);display:grid;gap:18px}
+.card{background:var(--card);border:2px solid var(--line);border-radius:20px;padding:clamp(18px,2.8vw,30px)}
+.card h2{margin:0 0 8px;font-size:clamp(24px,3.2vw,30px);color:var(--brand-ink);line-height:1.2}
+.card h3{margin:22px 0 8px;font:700 18px/1.4 "Noto Sans KR",sans-serif;color:var(--brand-ink)}
+.ch .no{margin:0;display:inline-block;padding:2px 12px;border-radius:999px;background:var(--brand);color:var(--on-brand);font-weight:700;font-size:14px}
+.lead{margin:0;color:var(--ink)}
+.hint{margin:0 0 8px;color:var(--muted);font-size:14px}
+code{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.92em;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:1px 6px;overflow-wrap:anywhere}
+.scope{background:#FFF7E0;border:2px solid #F2C14E;border-radius:20px;padding:16px clamp(18px,2.8vw,28px)}
+.scope h2{margin:0 0 4px;font-size:22px;color:#8A5A00}
+.scope p{margin:0}
+.toc{background:var(--card);border:2px solid var(--line);border-radius:20px;padding:10px 14px}
+.toc ol{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px}
+.toc a{display:flex;align-items:center;gap:6px;min-height:44px;padding:8px 12px;border-radius:12px;background:var(--bg);color:var(--ink);text-decoration:none;font-weight:700}
+.toc a:hover{background:#EAF1FB}
+.toc .n{color:var(--brand-ink)}
+.toc .cnt{margin-left:auto;font-size:13px;color:var(--muted);background:var(--card);border:1px solid var(--line);border-radius:999px;padding:0 8px}
+.toc .cnt.all{background:#E3F4EA;border-color:#2E7D4F;color:#1F5C39}
+.steps{margin:8px 0 0;padding-left:1.4em;display:grid;gap:8px}
+.steps li::marker{font-weight:700;color:var(--brand-ink)}
+.dots{margin:6px 0 0;padding-left:1.2em;display:grid;gap:6px}
+.dots.cols{grid-template-columns:repeat(auto-fit,minmax(220px,1fr));column-gap:24px}
+.tip{margin:16px 0 0;padding:12px 16px;border-radius:14px;background:#EAF1FB;border:2px solid #C9DAF2}
+.warn{margin:12px 0 0;padding:12px 16px;border-radius:14px;background:#FDECEA;border:2px solid #F0B3AD;color:#8E241C}
+.tbl{overflow-x:auto;margin-top:8px}
+.t{width:100%;border-collapse:separate;border-spacing:0;border:1.5px solid #9DB3D3;border-radius:12px;overflow:hidden;font-size:15px}
+.t th,.t td{padding:8px 10px;border-bottom:1px solid var(--line);border-right:1px solid var(--line);text-align:left;vertical-align:top}
+.t tr>*:last-child{border-right:0}
+.t tbody tr:last-child>*{border-bottom:0}
+.t thead th{background:#EAF1FB;color:var(--brand-ink)}
+.t tbody th{background:var(--bg);white-space:nowrap}
+.t small{font-weight:400;color:var(--muted)}
+.cmp{min-width:560px}
+.cmp input{width:100%;min-height:40px;padding:6px 8px;border:1.5px solid var(--line);border-radius:8px;background:var(--card);font:inherit}
+.cmp thead input{font-weight:700}
+label{display:block;font-weight:700;margin:14px 0 6px}
+textarea{width:100%;padding:10px 14px;border:2px solid var(--line);border-radius:12px;background:var(--bg);font:inherit;resize:vertical}
+.row{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-top:10px}
+.copied{color:var(--brand-ink);font-weight:700}
+.checks{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.checks li{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border:2px solid var(--line);border-radius:12px;background:var(--bg)}
+.checks input{width:22px;height:22px;flex:none;margin-top:2px;accent-color:var(--brand)}
+.checks label{margin:0;font-weight:500;cursor:pointer}
+.checks li:has(input:checked){border-color:#7FBF98;background:#F1FAF4}
+.foot{margin-top:18px;padding-top:14px;border-top:2px dashed var(--line);display:flex;gap:10px 16px;align-items:center;flex-wrap:wrap}
+.note-link{margin:0;flex:1 1 300px}
+.note-link a{color:var(--brand-ink);font-weight:700}
+.ask-teacher{margin:0;color:var(--muted);font-weight:700}
+.joints{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px}
+.joints figure{margin:0;padding:10px;border:2px solid var(--line);border-radius:14px;background:var(--bg);text-align:center}
+.joints figure.ok{border-color:#7FBF98;background:#F1FAF4}
+.joints svg{width:100%;max-width:160px;height:auto}
+.joints figcaption{font-size:14px}
+.joints .ok b{color:#1F5C39}
+.joints .bad b{color:#B3261E}
+.toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);max-width:calc(100% - 32px);background:var(--ink);color:#fff;padding:12px 18px;border-radius:12px;font-weight:700}
+[hidden]{display:none !important}
+@media print{.top .acts,.toc,.foot,.toast{display:none}.card{break-inside:avoid-page}}
