@@ -31,8 +31,8 @@ code{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.92em;backgroun
 .scope h2{margin:0 0 4px;font-size:22px;color:#8A5A00}
 .scope p{margin:0}
 .toc{background:var(--card);border:2px solid var(--line);border-radius:20px;padding:10px 14px}
-.toc ol{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px}
-.toc a{display:flex;align-items:center;gap:6px;min-height:44px;padding:8px 12px;border-radius:12px;background:var(--bg);color:var(--ink);text-decoration:none;font-weight:700}
+.toc ol{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(168px,1fr));gap:8px}
+.toc a{display:flex;align-items:center;gap:6px;min-height:44px;padding:8px 10px;white-space:nowrap;border-radius:12px;background:var(--bg);color:var(--ink);text-decoration:none;font-weight:700}
 .toc a:hover{background:#EAF1FB}
 .toc .n{color:var(--brand-ink)}
 .toc .cnt{margin-left:auto;font-size:13px;color:var(--muted);background:var(--card);border:1px solid var(--line);border-radius:999px;padding:0 8px}
