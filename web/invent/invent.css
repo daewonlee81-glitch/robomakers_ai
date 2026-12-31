@@ -93,6 +93,7 @@ body:has(.ai-banner) .side{top:calc(84px + var(--banner))}
 .srch .btn{min-height:40px}
 a.btn{display:inline-flex;align-items:center;text-decoration:none;color:inherit}
 a.btn.b{color:var(--on-brand)}
+.top a.btn:not(.p):not(.out){color:var(--ink)}
 .pr{border:2px solid var(--line);border-radius:14px;padding:4px 14px 12px;margin-top:10px}
 .pr label{margin-top:10px}
 .pr .btn{margin-top:8px;min-height:38px}
